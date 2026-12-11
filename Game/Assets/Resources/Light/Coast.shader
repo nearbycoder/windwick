@@ -16,9 +16,9 @@ Shader "Windwick/Coast" {
    sampler2D _Harvest, _Fields;
    float4 _MeadowSize;
    #include "AutoLight.cginc"
-   struct Input {float4 vertex:POSITION; float3 normal:NORMAL; fixed4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID};
+   struct Input {float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID};
    struct Out {float4 pos:SV_POSITION; float3 world:TEXCOORD0; half3 n:TEXCOORD1; fixed3 rgb:COLOR; float3 local:TEXCOORD3; SHADOW_COORDS(2)};
-   half4 _Color, _Paint;
+   float4 _Color, _Paint;
    half _Tool, _Lawn;
    float4 _Drive,_Mower;
    float4 _Sun;
@@ -32,9 +32,12 @@ Shader "Windwick/Coast" {
     o.local=v.vertex.xyz;
     // Match the four petrol enamel swatches in the Blender packs. Leave
     // neutral hardware, rubber, yellow guards and the dial face untouched.
-    half3 base=v.color.rgb;
-    half mask=step(.16,base.g-base.r)*step(.15,base.b-base.r)*step(abs(base.g-base.b),.045);
-    o.rgb=lerp(base,_Paint.rgb*(base.g*2.06),_Paint.a*mask)*_Color.rgb;
+    // Full precision avoids invalid min-precision comparison bytecode on
+    // Metal, Vulkan and GLES. Use a continuous edge at the color threshold.
+    float3 enamel=v.color.rgb;
+    float match=min(enamel.g-enamel.r-.16,enamel.b-enamel.r-.15);
+    float mask=saturate(256.0*min(match,.045-abs(enamel.g-enamel.b))+.5);
+    o.rgb=lerp(enamel,_Paint.rgb*(enamel.g*2.06),_Paint.a*mask)*_Color.rgb;
     TRANSFER_SHADOW(o)
     return o;
    }

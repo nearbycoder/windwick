@@ -1,10 +1,12 @@
-# Windwick 0.3.0 · Clean Sweep
+# Windwick 0.3.1 · Clean Sweep
 
-[Play in your browser](https://nearbycoder.github.io/windwick/?v=0.3.0) · [Controls](../README.md#controls) · [Campaign test results](Design.md#verification)
+[Play in your browser](https://nearbycoder.github.io/windwick/?v=0.3.1) · [Controls](../README.md#controls) · [Campaign test results](Design.md#verification)
 
 For a quick tour, turn on **Row pace** with **Z** and head across Kitehaven. Press **N** to track a contact. After the beacon lights, keep harvesting and deliver the last load to unlock Vermilion. Open **Tab → Inspect mower** to try it.
 
 ![The Row pace guides and the next field marker on Kitehaven](Guide.jpg)
+
+Version 0.3.1 fixes a terrain and equipment shader compilation error affecting WebGL, Android and iOS in 0.3.0. All six targets now include all six Windwick shaders. The build helper checks the Unity log for errors and missing programs.
 
 ## Twenty refinements
 

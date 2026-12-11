@@ -20,7 +20,7 @@ Both the player and the trail rover draw on the same work reserve. Cutting tools
 
 Run `Tools/test.sh --quick` for focused mowing, delivery, paint, refit and braking checks. Run `Tools/test.sh` for the full suite, which adds all 2,862 directed harbor routes and four accelerated campaigns. All four pilots steer the boat and pay for equipment. The test also takes an early trip to Last Light, returns to a partial harvest, reloads at sea, tries to light a beacon without upgrading, and checks bag accounting, refund value, repeat visits, corrupted saves and a new season.
 
-Version 0.3.0 requires at least **874,402 distinct cuttings** delivered across the archipelago. The clean sweep pilot delivered all **1,016,275**. Times are simulated game time, rounded to the nearest second.
+Version 0.3.1 requires at least **874,402 distinct cuttings** delivered across the archipelago. The clean sweep pilot delivered all **1,016,275**. Times are simulated game time, rounded to the nearest second.
 
 | Pilot | Time | Ranks | Bagging add-ons |
 | --- | ---: | ---: | ---: |

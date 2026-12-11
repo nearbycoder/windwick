@@ -1,5 +1,5 @@
 <p align="center"><img src="Game/Assets/Resources/Type/Wordmark.png" width="430" alt="Windwick"></p>
-<p align="center"><a href="https://nearbycoder.github.io/windwick/"><b>Play in your browser</b></a> · <a href="https://github.com/nearbycoder/windwick/releases/latest">Download a build</a> · <a href="Docs/Design.md">Design and playtesting</a> · <a href="Docs/Passes.md">What's new in 0.3.0</a></p>
+<p align="center"><a href="https://nearbycoder.github.io/windwick/"><b>Play in your browser</b></a> · <a href="https://github.com/nearbycoder/windwick/releases/latest">Download a build</a> · <a href="Docs/Design.md">Design and playtesting</a> · <a href="Docs/Passes.md">What's new in 0.3.1</a></p>
 
 A storm cut the lighthouse cable. The islands have backup generators, but the ferry needs a clear line of lights all the way home. Harvest the wild meadows, press cuttings into fuel, and find the lost brass contacts. Take your motorboat anywhere in an open archipelago of **54 islands across nine regions**.
 

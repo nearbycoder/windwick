@@ -15,4 +15,8 @@ case "$name" in
     Prepare) target=StandaloneOSX ;;
     *) echo "Unknown build target $name" >&2; exit 2 ;;
 esac
-exec "$UNITY" -buildTarget "$target" -batchmode -quit -projectPath "$PWD/Game" -executeMethod WindwickBuild."$name" -logFile "$PWD/Local/$name.log" "$@"
+"$UNITY" -buildTarget "$target" -batchmode -quit -projectPath "$PWD/Game" -executeMethod WindwickBuild."$name" -logFile "$PWD/Local/$name.log" "$@"
+# Some graphics backends can return a successful build with no GPU programs.
+if [ "$name" != Prepare ]; then
+    awk -f Tools/shaders.awk "Local/$name.log" >&2
+fi
