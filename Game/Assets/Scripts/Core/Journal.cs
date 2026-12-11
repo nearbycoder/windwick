@@ -14,10 +14,11 @@ namespace Windwick
             using(var writer=new BinaryWriter(stream))
             using(var hash=SHA256.Create())
             {
-                writer.Write(0x57494E35); writer.Write(Season); writer.Write(Port);
+                writer.Write(0x57494E36); writer.Write(Season); writer.Write(Port);
                 writer.Write(Ticks); writer.Write(LifetimeSold); writer.Write(Turnovers);
                 writer.Write(Cash); writer.Write(Lit);
                 foreach(int v in level) writer.Write(v);
+                writer.Write((byte)Bagger); writer.Write(AutoBag);
                 writer.Write(X); writer.Write(Z); writer.Write(Heading);
                 writer.Write(Gust); writer.Write(windCharge); writer.Write(Transit);
                 writer.Write(manifest);
@@ -61,7 +62,8 @@ namespace Windwick
                 {
                     var digest=hash.ComputeHash(bytes,0,bytes.Length-32);
                     for(int i=0;i<32;i++) if(bytes[bytes.Length-32+i]!=digest[i]) return null;
-                    if(r.ReadInt32()!=0x57494E35) return null;
+                    int version=r.ReadInt32();
+                    if(version!=0x57494E35 && version!=0x57494E36) return null;
                     var g=new Voyage {Season=r.ReadInt32()};
                     int p=r.ReadInt32();
                     if((uint)p>=Stages || (uint)g.Season>10000) return null;
@@ -69,6 +71,11 @@ namespace Windwick
                     g.Ticks=r.ReadInt64(); g.LifetimeSold=r.ReadInt32(); g.Turnovers=r.ReadInt32();
                     g.Cash=r.ReadInt32(); g.Lit=r.ReadBoolean();
                     for(int k=0;k<Tracks;k++) if((uint)(g.level[k]=r.ReadInt32())>20000) return null;
+                    if(version>=0x57494E36)
+                    {
+                        g.Bagger=r.ReadByte(); g.AutoBag=r.ReadBoolean();
+                        if(g.Bagger>2 || g.Bagger==0 && g.AutoBag) return null;
+                    }
                     g.UpdateMotor();
                     g.X=r.ReadSingle(); g.Z=r.ReadSingle(); g.Heading=r.ReadSingle();
                     g.Gust=r.ReadSingle(); g.windCharge=r.ReadSingle(); g.Transit=r.ReadSingle();
@@ -85,7 +92,7 @@ namespace Windwick
                     {
                         Bed b=g.field[i]=(Bed)r.ReadByte();
                         if(!g.Planted(i) && b!=Bed.Growing) return null;
-                    if((byte)b==4) {g.split[i]=true; g.field[i]=Bed.Growing; continue;}
+                        if((byte)b==4) {g.split[i]=true; g.field[i]=Bed.Growing; continue;}
                         if(b>Bed.Delivered) return null;
                         if(b==Bed.Loose) g.Loose++;
                         if(b==Bed.Packed)
@@ -109,6 +116,7 @@ namespace Windwick
                     if(g.manifest<0 || g.manifest>g.Bag || (g.manifest>0)!=(g.Transit>0)) return null;
                     g.signals=r.ReadUInt64(); g.Destination=r.ReadInt32(); g.Afloat=r.ReadBoolean();
                     g.BoatX=r.ReadSingle(); g.BoatZ=r.ReadSingle(); g.Course=r.ReadSingle(); g.Speed=r.ReadSingle();
+                    if(g.Season==0 && g.Bagger!=0 && g.Lights<(g.Bagger==1 ? LinkLights : CompactorLights)) return null;
                     if((g.signals>>Stages)!=0 || g.Powered(p)!=g.Lit || (uint)g.Destination>=Stages ||
                         g.Afloat && (!g.NearDock || g.Bag!=0 || !Navigable(g.BoatX,g.BoatZ) ||
                         !(Math.Abs(g.Speed)<=30 && g.Course>=0 && g.Course<=360))) return null;

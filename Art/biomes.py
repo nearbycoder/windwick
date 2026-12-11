@@ -11,7 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 import pack
 from flora import (V, up, radial, golden, rand, pick, model, face, band, twig,
-                   wing_face, leaf, tuft, blossom, stack, color_at)
+                   wing_face, leaf, tuft, blossom, stack, color_at,
+                   canopy as sprays, trunk, branchlet, conifer)
 
 
 def buttress(colors, size, count, height=1):
@@ -86,9 +87,9 @@ def palm():
              axis=d-up*1.7, rough=.07)
         twig([crown, p], [.055, .028], bark, 4)
     palettes = [
-        ['15604c', '147855', '128d59', '429c50', '6ab849'],
-        ['148352', '1b9b58', '43ac4a', '6cc446', '9ed944'],
-        ['63af3a', '8dc93c', 'b2d639', 'c8e35a', 'e7f074']
+        ['244b34', '295535', '32623e', '44763b', '68a242'],
+        ['245935', '366e3b', '468339', '689248', '839d53'],
+        ['54843b', '72a047', '9bb857', 'b9c466', 'cadc80']
     ]
     for count, radial_length, end_drop, arch, width, palette in (
             (7, 2.75, 1.76, 1.02, .51, 0),
@@ -97,7 +98,7 @@ def palm():
         for j in range(count):
             a = j*tau/count + golden*palette + rand(-.27, .27)
             plume(crown, a, radial_length*rand(.92, 1.13), width,
-                  end_drop + rand(-.34, .34), arch, 12, palettes[palette])
+                  end_drop + rand(-.34, .34), arch, 20, palettes[palette])
 
 
 def fern():
@@ -145,7 +146,7 @@ def cherry():
     timber = ['442737', '562d3d', '693849', '75434b', '965650']
     sakura = ['bf456d', 'e46389', 'f48ba5', 'ffa3b4', 'ffbac9', 'ffd8db', 'ffe7de']
     buttress(timber, 1.19, 7, 1.05)
-    twig([(0, 0, -.14), (.12, .03, .48), (.15, .07, .99), (-.49, .11, 1.94),
+    trunk([(0, 0, -.14), (.12, .03, .48), (.15, .07, .99), (-.49, .11, 1.94),
           (-.36, .1, 2.49), (.24, .23, 2.83), (.76, .17, 3.58),
           (.52, -.11, 4.1), (.64, -.28, 4.85)],
          [.628, .476, .393, .323, .30, .27, .193, .145, .055], timber, 9)
@@ -166,19 +167,12 @@ def cherry():
         twig([a, b, c, q], [.165, .128, .088, .041], timber, 6)
         p = V(q)
         shades = sakura[:5] if p.z < 3.7 else sakura[1:6] if p.z < 4.41 else sakura[2:]
-        tuft(p, (r*1.07, r*.9, r*.51), shades, 2, .09)
-        for j in range(6):
-            d = radial(j*tau/6 + rand(-.16, .16))
-            bud = p + d*r*.82 + up*rand(-.21, .18)
-            tuft(bud, (r*.46, r*.44, r*.34), shades, rough=.13)
-            if j == 3:
-                twig([V(c), p + d*r*.74 - up*.24, bud+d*r*.42], [.066, .048, .021], timber, 4)
-                for k in range(2):
-                    hang = bud + d*(.33+k*.02)*r - up*(.135*k)
-                    tuft(hang, (.196-.024*k, .166, .17), shades[:4], rough=.17)
-            elif j % 2 == 0:
-                center = bud + d*r*.36 + up*.091
-                florets(center, .156, d+up*.45, 5, sakura[4:], 'ffca47')
+        sprays(p, (r*1.23,r*1.08,r*.61), shades, 11, timber)
+        for j in range(4):
+            d = radial(j*golden)
+            shoot = p + d*r*.94 - up*rand(.097,.41)
+            branchlet(p,shoot,.021,timber[2])
+            florets(shoot,.084,d+up*.52,5,sakura[4:],'d8ac67')
 
 
 def azalea():
@@ -187,15 +181,15 @@ def azalea():
     for j in range(7):
         d = radial(j*golden)
         p = d*(.439 if j else 0) + up*(rand(.37, .59) if j else .83)
-        tuft(p, (.586, .533, .507), leaves, rough=.12)
-        tuft(p+up*.22, (.419, .431, .317), petal[:3])
+        branchlet(d*.18,p,.023,leaves[0])
+        sprays(p,(.561,.514,.446),leaves,4,density=3)
         for k in range(7):
             side = radial(k*golden)
             leaf(p+side*.232, p+side*.618+up*rand(.14, .39), .137,
                  pick(leaves[1:4]), pick(leaves[2:]))
         for k in range(3):
             direction = radial(j*golden+k*tau/3)
-            florets(p + direction*.37 + up*rand(.31, .391), .191,
+            florets(p + direction*.37 + up*rand(.21, .331), .117,
                     direction + up*.862, 5, petal[2:], 'ffcc54')
 
 
@@ -205,22 +199,21 @@ def cypress():
     buttress(timber, .64, 6, .51)
     twig([(0, 0, -.18), (0, 0, 1.49), (.073, 0, 4.53), (.318, .08, 7.56)],
          [.282, .211, .164, .097], timber, 8)
-    # Dense upward sprays rather than horizontal boughs.
-    for z, radius, count, layer in [
-            (2.05, .85, 8, 0), (3.1, 1.01, 8, 0), (4.14, .96, 8, 1),
-            (5.17, .86, 7, 1), (6.08, .735, 6, 2), (6.96, .51, 5, 2), (7.51, .29, 4, 3)]:
-        p = V((.0058*z*z-.039, .07, z))
-        colors = shades[layer:layer+4]
-        tuft(p, (radius, radius, 1.14), colors, 2, .147)
-        for i in range(count):
-            d = radial(i*tau/count+z)
-            q = p + d*radius*.754 + up*rand(-.285, .194)
-            tuft(q, (radius*.49, radius*.51, rand(.8, 1.266)), colors,
-                 rough=.162, axis=up+d*.115)
-            for _ in range(6):
-                s = q + d*radius*rand(.163, .42) + up*rand(-.57, .51)
-                leaf(s, s + d*rand(.037, .189) + up*rand(.371, .633), .112,
-                     pick(colors[1:]), colors[2])
+    # Dense, narrow bundles turn toward the light at the tips of the crown.
+    for i in range(122):
+        t=(i+.5)/122
+        spread=(.33+.83*(sin(t*pi)**.57))*(1.18-.67*t)
+        d=radial(golden*i)
+        p=up*(.87+6.91*t)+V((.289*t*t,0,0))
+        q=p+d*spread*rand(.61,1.02)+up*rand(.49,.97)
+        branchlet(p,q,.022,timber[1])
+        for j in range(16):
+            a=radial(j*golden)
+            start=p.lerp(q,.31+.043*j)
+            v=a*(.214-.007*j)+up*rand(.207,.623)
+            color=max(1,int(1.137*t+.147*j+rand(.059,1.876)))
+            leaf(start,start+v,.084,shades[color],shades[color+1])
+            leaf(start,start+v+up.cross(a)*.14,.091,shades[color],shades[color-1])
 
 
 def lavender():
@@ -275,15 +268,7 @@ def mangrove():
         elbow = root + d*extent*.75 + up*.58
         crown = d*extent + up*height
         twig([root, elbow, crown], [.148, .108, .055], timber, 6)
-        tuft(crown, (1.687, 1.443, .717), canopy, 2, .185)
-        for j in range(5):
-            side = radial(j*tau/5+golden*i)
-            bough = crown + side*1.05 - up*rand(-.115, .338)
-            tuft(bough, (.85, .73, .485), canopy, rough=.162)
-            for _ in range(4):
-                start = bough + side*.565 + up*rand(-.24, .23)
-                leaf(start, start+side*.428+up*rand(-.11, .3), .111,
-                     pick(canopy[2:5]), pick(canopy[3:]))
+        sprays(crown,(1.98,1.66,.839),canopy,11,timber)
         if i < 7:
             for j in range(3):
                 start = elbow + d*.079*j + up.cross(d)*.107
@@ -306,7 +291,7 @@ def starfish(p, axis, radius):
 
 
 def driftwood():
-    bone = ['966f54', 'a58668', 'c2a078', 'ddba8f', 'f3d3a1', 'ffe6b7']
+    bone = ['594c3d', '7a6d5a', '948572', 'b2a28a', 'c1b293', 'dbc7a8']
     twig([(-.941, .116, .065), (-.58, .017, .24), (-.112, 0, .25), (.223, .1, .46),
           (.44, .17, .846), (.857, .176, 1.16)],
          [.152, .251, .222, .203, .128, .052], bone, 8)
@@ -333,85 +318,43 @@ def driftwood():
     for i in range(22):
         p = radial(i*golden)*rand(.34, .59)
         leaf(p, p + radial(i*golden)*.226 + up*rand(.21, .56), .043, '218679', '6dad70')
-    starfish((-.47, -.173, .34), (.1, -.85, .53), .211)
-    starfish((.43, -.235, .11), (.06, -.42, .93), .152)
+    # Twisted outer fibres peel away from the bleached trunk.
+    for i in range(11):
+        d=V((0,cos(tau*i/11),sin(tau*i/11)))
+        twig([center+d*.119,V((-.59,.021,.233))+d*.248,
+              V((-.116,.004,.25))+d*.217,V((.211,.092,.462))+d*.132],
+             [.01,.019,.011,.003],bone[:4],4)
+    for j in range(16):
+        d=radial(j*golden)
+        start=V((.415,.157,.785))
+        end=start+(V((.38, .015, .35))+d*.079)*rand(.61,1.13)
+        branchlet(start,end,.018,pick(bone[:4]))
 
 
 def snowpine():
-    colors = ['163c50', '1d4e5e', '1b6370', '24747d', '439296']
-    powder = ['98c6dd', 'b0d6ed', 'd9f2ff', 'edfaff', 'fffffc']
-    timber = ['544047', '70524e', '976e58']
-    buttress(timber, .84, 7, .73)
-    twig([(0, 0, -.172), (.024, 0, 2.46), (.187, -.046, 5.48), (.07, 0, 7.93)],
-         [.335, .237, .164, .045], timber, 9)
-    for i, (z, radius, count) in enumerate([(1.21, 2.24, 9), (2.36, 2, 8), (3.56, 1.75, 8),
-                                          (4.64, 1.41, 7), (5.64, 1.18, 6), (6.61, .81, 5)]):
-        p = V((.117, -.01, z))
-        for j in range(count):
-            a = j*tau/count + golden*i + rand(-.073, .073)
-            d, side = radial(a), radial(a+pi*.5)
-            length = radius*rand(.86, 1.12)
-            width = radius*(.524 if count > 6 else .674)
-            center = p + up*rand(-.138, .127)
-            # Blue fir needles peek out below a broad cushion of fresh snow.
-            ridge = center + d*length*.238 + up*(.88+.22*length)
-            base = center + d*length*.55 - up*.11
-            rim = [center + d*length*x + side*width*y + up*h*length
-                   for x, y, h in [(-.08, 0, .18), (.46, -.95, .096), (.9, -.67, -.043),
-                                   (.85, -.296, .013), (1.07, 0, -.077), (.88, .345, .014),
-                                   (.94, .662, -.056), (.475, .981, .085)]]
-            snow = [v.lerp(ridge, .13) for v in rim]
-            lip = [v + up*rand(.16, .273) for v in snow]
-            deposit = ridge + up*.22
-            for k in range(len(rim)):
-                face(colors[0], rim[k], rim[k-1], base)
-                face(pick(colors[1:]), rim[k-1], rim[k], ridge)
-                face(pick(powder[2:]), lip[k-1], lip[k], deposit)
-            band(snow, lip, powder[:3])
-            if i < 4 and j%2:
-                for k in (2, 4, 6):
-                    tip = snow[k] - up*rand(.147, .314)
-                    twig([snow[k]+up*.074, tip], [.049, .009], powder, 3)
-    for z, width, height in [(7.046, .71, 1.175), (7.601, .48, 1.04)]:
-        center = V((.092, .028, z))
-        edge = [center+radial(i*tau/9)*width + up*rand(-.11, .098) for i in range(9)]
-        lip = [v+up*.146 for v in edge]
-        band(edge, lip, powder[:2])
-        face('34768a', *reversed(edge))
-        for k in range(9):
-            face(pick(powder[2:]), lip[k-1], lip[k], center+up*height)
+    conifer(snow=True)
 
 
 def ice():
-    shades = ['197aab', '179ccd', '23b8e6', '61d7f7', 'a2ecff', 'd8f8ff', 'ffffff']
-    for i in range(9):
+    # Broken, tilted plates of glacial ice, frosted on their exposed sides.
+    blue = ['495866','577481','718f9e','89a6b3','a8c3cd','c0dae3','dce9eb','ecf3f5']
+    for i in range(7):
         d = radial(i*golden)
-        height = 1.496 if not i else rand(.55, 1.26)-.037*i
-        radius = .296 if not i else rand(.15, .25)
-        origin = d*(.35 if i else 0)-up*.098
-        axis = (up+d*(.084+.061*i)).normalized()
-        rot = up.rotation_difference(axis)
-        p = origin + axis*height
-        foot, edge, tip = [], [], []
-        for j in range(6):
-            side = rot @ radial(j*tau/6)
-            foot.append(origin+side*radius)
-            edge.append(origin+side*radius*.953+axis*height*rand(.217, .675))
-            tip.append(origin+side*radius*.86+axis*height*rand(.726, .86))
-        band(foot, edge, [pick(shades[:3]) for _ in foot])
-        for j in range(6):
-            face(pick(shades[2:5]), edge[j-1], edge[j], tip[j])
-            face(pick(shades[3:6]), edge[j-1], tip[j], tip[j-1])
-            face(pick(shades[4:]), tip[j-1], tip[j], p)
-    for j in range(9):
-        center = radial(j*golden)*rand(.45, .715)
-        tuft(center, (.326, .274, .183), shades[3:], rough=.18)
+        p = d*(.48 if i else 0)-up*.15
+        h = 1.345 if not i else rand(.466,1.086)
+        r = .48 if not i else rand(.216,.336)
+        stack(p,(r*.91,r,h),[(0,1.14,0),(.27,1.03,2),(.536,1.05,3),
+              (.658,.936,4),(.697,.944,6),(.842,.875,5),(1,.726,6)],
+              blue,7,-.481,.155)
+    for j in range(8):
+        p = radial(j*golden)*rand(.54,.726)
+        tuft(p,(.35,.254,.217),blue[4:],rough=.114)
 
 
 def saguaro(points, sizes, left, ribs):
     """Fluted sections continue through the curved elbow of a cactus arm."""
     path = list(map(V, points))
-    colors = ['258359', '39955b', '68ae49', '379654', '187556', '28915a']
+    colors = ['436b4a', '58774b', '7e9a57', '5b824f', '3f694d', '508357']
     for i, (p, radius) in enumerate(zip(path, sizes)):
         axis = (path[min(i+1, len(path)-1)] - path[max(i-1, 0)]).normalized()
         front = axis.cross(left)
@@ -421,16 +364,16 @@ def saguaro(points, sizes, left, ribs):
             outward = left*cos(alpha) + front*sin(alpha)
             rim.append(p + outward*radius*(.846 if j%2 else 1))
         if i:
-            band(last, rim, colors if i < len(path)-2 else ['489d51', '6fbc49', 'a7ce49'])
+            band(last, rim, colors if i < len(path)-2 else ['547347', '78914e', '8e9d5d'])
             # A row of tiny ochre spines follows each raised rib.
-            rows = round((path[i-1]-p).length/.43)
+            rows = round((path[i-1]-p).length/.24)
             for k in range(rows):
                 for j in range(0, 2*ribs, 2):
                     amount = (.5+k)/rows
                     q = last[j].lerp(rim[j], amount)
                     out = (q-path[i-1].lerp(p, amount)).normalized()
                     perp = axis.cross(out)
-                    point = q + out*.086 + up*.056
+                    point = q + out*.062 + up*.038
                     face('f6e596', q-axis*.049, q+axis*.04, point)
                     face('ffefb6', q-perp*.033, point, q+perp*.033)
         last = rim
@@ -439,7 +382,7 @@ def saguaro(points, sizes, left, ribs):
         d = radial(j*golden)
         bud = p + d*radius*.75
         leaf(bud, bud+d*.183+up*.218, .092, 'e84251', 'ff7784')
-    blossom(p+up*.116, .281, up+front*.341, 8,
+    blossom(p+up*.116, .164, up+front*.341, 8,
             ('f63769', 'f74e6d', 'ff7c8c'), ('ffc022', 'ffe96a'))
 
 
@@ -462,7 +405,7 @@ def cactus():
 
 
 def agave():
-    colors = ['126260', '137d75', '159490', '38aaa4', '68c6af', '90d7b4']
+    colors = ['365a4b', '426b58', '55836a', '6b9880', '96ac92', 'afc29e']
     for i in range(27):
         t = i/27
         d = radial(i*golden)
@@ -491,7 +434,7 @@ def agave():
 
 
 charcoal = ['2b2338', '382b3d', '463644', '51414c', '654d51']
-ember = ['ad232d', 'eb3820', 'ff5d19', 'ff952a', 'ffd74a']
+ember = ['652f24', '99462b', 'c16539', 'd2763a', 'eca559']
 
 
 def fissure(points, sizes, sides, colors, split, crust=False):
@@ -562,28 +505,26 @@ def ash():
             spur = q + side*(-.137*j) + d*.092 + up*.61
             twig([q, spur], [.065, .011], charcoal, 4)
             if i%3:
-                tuft(end, (rand(.51, .89), rand(.47, .77), rand(.338, .6)),
-                     ['592539', '921f34', 'ce2b29', 'fc6a22'], rough=.205)
-            for k in range(7):
-                v = radial(k*golden)
-                p = end + v*rand(.016, .255) if i%3 else end
-                leaf(p, p+v*rand(.271, .5)+up*rand(.24, .544), .098,
-                     pick(ember[:4]), pick(ember[1:]))
-        for k in range(9):
-            v = radial(k*golden)
-            leaf(tip, tip+v*rand(.17, .49)+up*rand(.068, .56), .102,
-                 pick(ember[1:4]), pick(ember[2:]))
+                sprays(end,(.861,.811,.589),ember,5,charcoal,5)
+            for k in range(3):
+                v=radial(k*golden)
+                branchlet(spur,spur+v*.12+up*.29,.014,charcoal[1])
+        sprays(tip,(.565,.48,.66),ember,5,charcoal,4)
 
 
 def basalt():
-    for i in range(8):
+    rock = ['292732','342f37','443940','504443','584944','6d6055','86725b']
+    for i in range(9):
         d = radial(i*golden)
-        p = d*(.52 if i else 0)-up*.12
-        height = (rand(.7, 1.41)-.05*i) if i else 1.53
-        r = rand(.218, .288) if i else .41
-        v = d*rand(.077, .257) + up*height
-        fissure([p, p+v*.344, p+v*.74, p+v*.952, p+v],
-                [r, r*1.042, r*.991, r*.938, r*.756], 6, charcoal, {0, 3}, crust=True)
+        p = d*(.526 if i else 0)-up*.134
+        h = (rand(.671,1.39)-.04*i) if i else 1.506
+        r = rand(.241,.359) if i else .451
+        stack(p,(r,r*.88,h),[(0,1.18,1),(.33,1.089,2),(.427,.941,2),
+              (.48,1,3),(.775,.959,2),(.914,.931,3),(1,.79,4)],
+              rock,6,.247,-.114)
+    for j in range(8):
+        p = radial(j*golden)*rand(.644,.777)
+        tuft(p,(.184,.164,.127),rock,rough=.174)
 
 
 def goldoak():
@@ -591,7 +532,7 @@ def goldoak():
     honey = ['9d302b', 'ba3c20', 'd85b1c', 'e98a1e', 'f9a920',
              'fdc02b', 'ffda3a', 'ffdf67', 'fff397']
     buttress(timber, 1.51, 9, 1.43)
-    twig([(0, 0, -.138), (-.14, .06, .707), (.123, -.11, 1.481),
+    trunk([(0, 0, -.138), (-.14, .06, .707), (.123, -.11, 1.481),
           (.112, .153, 2.376), (-.176, .16, 3.679), (.214, 0, 4.92),
           (.038, -.16, 6.827)], [.86, .68, .58, .462, .376, .265, .083],
          timber, 9)
@@ -610,20 +551,7 @@ def goldoak():
         tint = int(i/2.7)
         hues = honey[tint:tint+6]
         r = rand(1.381, 1.627)
-        tuft(p, (r, r*.93, r*1.055), hues, 2, .151)
-        for j in range(6):
-            v = radial(j*tau/6+i*.7)
-            sprig = p + v*.749*r + up*rand(-.565, .509)
-            tuft(sprig, (.851, .776, .896), hues, rough=.183)
-            for _ in range(3):
-                origin = sprig + v*.531 + up*rand(-.471, .377)
-                leaf(origin, origin+v*.351+up*rand(-.23, .39), .124,
-                     pick(hues[1:4]), pick(hues[3:]))
-    # Tiny sprays spring directly out of the broad buttress.
-    for i in range(21):
-        d = radial(i*golden)
-        p = up*rand(.116, .784)+d*.602
-        leaf(p, p+d*.306+up*rand(.18, .43), .083, honey[2], honey[5])
+        sprays(p,(r*1.137,r*1.056,r*1.16),hues,11,timber)
 
 
 def rosette(p, normal, size):
@@ -658,17 +586,17 @@ def rose():
         root = d*.126
         p = d*(.536 if i else .03) + up*(rand(.676, 1.042) if i else 1.252)
         twig([root, p], [.035, .019], emerald, 4)
-        tuft(p*.576, (.548, .493, .478), emerald, rough=.118)
+        sprays(p*.576,(.534,.507,.431),emerald,4,density=3)
         for j in range(13):
             v = radial(j*golden)
             start = p*.677 + v*.277 + up*rand(-.216, .223)
             leaf(start, start+v*.282+up*rand(.106, .305), .123,
                  pick(emerald[1:4]), pick(emerald[2:]))
-        rosette(p, d*.918+up, rand(.184, .255))
+        rosette(p, d*.918+up, rand(.105, .143))
 
 
 if __name__ == '__main__':
     for draw in (palm, fern, cherry, azalea, cypress, lavender, mangrove, driftwood,
                  snowpine, ice, cactus, agave, ash, basalt, goldoak, rose):
-        model(draw.__name__, draw)
+        model(draw.__name__, draw, saturation=.76)
     pack.save('biomes')

@@ -339,14 +339,14 @@ def wheel(c, s):
     bolt(c+d*121,d,37,STEEL)
 
 
-def cart():
+def cart(assembled=True):
     # A compact, cheerful field rover with chunky treads and a pickup brush.
     box((0,-20,221),(757,918,205),DARK,69)
     box((0,-38,374),(812,917,254),TEAL,88)
     box((0,-38,485),(821,914,92),IVORY,39)
     for s in (-1,1):
         for y in (-320,255):
-            wheel(V((s*449,y,194.5)),s)
+            if assembled: wheel(V((s*449,y,194.5)),s)
         box((s*407,-45,428),(124,914,76),OCEAN,29)
         box((s*417,-25,466),(124,933,52),SUN,24)
         for y in (-271,-72,127,326):
@@ -377,9 +377,7 @@ def cart():
         lathe((x,y,680),d,[(0,49),(60,55),(116+48*sin(i*4),6)],
               [FERN,LIME if i%3 else MOSS],5,aspect=.65)
     # Segmented pickup roller, broad guard, and brass end cheeks.
-    drum((0,554,167),X,120,1000,DARK,n=20)
-    for i,rot in enumerate(radial(8,axis=X)):
-        box(Y*554+Z*167+rot@(Z*117),(974,46,46),GOLD if i%2 else IVORY,9,rot,1)
+    if assembled: brush(V((0,554,167)))
     box((0,474,289),(1020,266,73),SUN,32)
     for s in (-1,1):
         p = V((s*496,554,167))
@@ -447,10 +445,18 @@ def post():
         bolt((s*163,243,535),Y,17)
 
 
+def brush(p):
+    drum(p,X,91,962,DARK,n=24)
+    for i,rot in enumerate(radial(10,axis=X)):
+        box(p+rot@(Z*106),(951,23,49),GOLD if i%2 else IVORY,7,rot,1)
+        for j in range(12):
+            box(p+rot@(Z*138)+X*(j*75-414),(61,13,22),GRIP,0,rot,1)
+
+
 if __name__ == '__main__':
-    for build in (rake, rakeMotion, auger, augerMotion, magnet, magnetMotion,
-                  prism, prismMotion, jet, jetMotion, star, starMotion, cart, post):
+    for name, fn in [('cart',lambda:cart(False)), ('cartL',lambda:wheel(V(),-1)),
+                     ('cartR',lambda:wheel(V(),1)), ('cartBrush',lambda:brush(V())), ('post',post)]:
         pack.begin()
-        build()
-        pack.capture(build.__name__)
+        fn()
+        pack.capture(name)
     pack.save('specials')

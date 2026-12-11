@@ -29,12 +29,13 @@ namespace Windwick
         readonly Texture2D mask;
         readonly Material surface;
         readonly Color32[] status;
+        readonly List<int> falling=new List<int>(128);
         readonly List<Mesh> batches=new List<Mesh>();
         readonly Voyage g;
         readonly Transform root;
         bool dirty;
         static readonly Color[,] Tops={
-            {RGB("bce852"), RGB("57e5c5"), RGB("ffcd49")},
+            {RGB("bfdb67"), RGB("67dfb7"), RGB("f6c455")},
             {RGB("93daa4"), RGB("ce95f5"), RGB("ffae65")},
             {RGB("bbe075"),RGB("ffa3c8"),RGB("ffcc46")},
             {RGB("7bc9d3"),RGB("c592ee"),RGB("ffc051")},
@@ -44,7 +45,7 @@ namespace Windwick
             {RGB("92b66c"),RGB("f56e65"),RGB("ffcf3d")},
             {RGB("ece36c"),RGB("ea9dde"),RGB("ffa034")}};
         static readonly Color[,] Roots={
-            {RGB("277328"), RGB("126a54"), RGB("b26716")},
+            {RGB("185936"), RGB("11544f"), RGB("89561a")},
             {RGB("23594f"), RGB("573692"), RGB("a75944")},
             {RGB("4b8030"),RGB("893c69"),RGB("956520")},
             {RGB("214064"),RGB("563299"),RGB("82442a")},
@@ -58,9 +59,9 @@ namespace Windwick
             g=voyage; root=parent;
             surface=Surface("Grass");
             mask=new Texture2D(g.Width,g.Depth,TextureFormat.RGBA32,false,true)
-                {filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+                {filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
             status=new Color32[g.Cells];
-            for(int i=0;i<g.Cells;i++) Mark(i,g.State(i));
+            for(int i=0;i<g.Cells;i++) Mark(i,g.State(i),false);
             Flush();
             surface.SetTexture("_Beds",mask);
             Shader.SetGlobalTexture("_Harvest",mask);
@@ -70,7 +71,7 @@ namespace Windwick
             var rng=new System.Random(182+g.Season*37+g.Port*57);
             var verts=new List<Vector3>(55000); var uvs=new List<Vector2>(55000);
             var colors=new List<Color32>(55000); var indices=new List<int>(85000);
-            const int span=18;
+            const int span=16;
             for(int start=0;start<g.Depth;start+=span)
             for(int left=0;left<g.Width;left+=span)
             {
@@ -83,27 +84,34 @@ namespace Windwick
                     int type=g.Breed(i);
                     var uv=new Vector2((x+.5f)/g.Width,(z+.5f)/g.Depth);
                     Vector3 center=new Vector3(g.BedX(i),0,g.BedZ(i));
-                    float h=.93f+(float)rng.NextDouble()*.37f+.18f*Mathf.Sin(.46f*x+.38f*z)+(type==2 ? .2f : 0);
+                    float patch=Mathf.PerlinNoise(center.x*.29f+40,center.z*.29f+40);
+                    float h=.70f+.45f*patch+(float)rng.NextDouble()*.29f+(type==2 ? .10f : 0);
                     var rot=Quaternion.Euler(0,90*rng.Next(4),0);
-                    float sat=.86f+.18f*(float)rng.NextDouble();
+                    float sat=.81f+.2f*patch+.12f*(float)rng.NextDouble();
                     for(int part=0;part<3;part++)
                     {
                         if(part==2 && rng.Next(light ? 23 : 13)!=0) continue;
                         Template t=part==0 ? grass[light ? 3 : rng.Next(3)] : part==1 ? piles : flowers;
                         int offset=verts.Count;
-                        int vCount=part==1 ? 16 : t.V.Length;
+                        Quaternion turn=part==1 ? Quaternion.Euler(0,(float)rng.NextDouble()*360,0) : rot;
+                        float size=part==1 ? .88f+.3f*(float)rng.NextDouble() : 1;
+                        Vector3 scatter=part==1 ? new Vector3(.091f*Mathf.Sin(i*1.24f),0,.089f*Mathf.Cos(i*.736f)) : Vector3.zero;
+                        int vCount=part==1 && light ? 28 : t.V.Length;
                         for(int k=0;k<vCount;k++)
                         {
-                            Vector3 v=rot*t.V[k];
+                            Vector3 v=turn*t.V[k];
                             Color32 color=t.C[k];
                             if(part==0)
                             {
                                 v.y*=h;
-                                Color c=Color.Lerp(Roots[g.Region,type],Tops[g.Region,type],v.y*.92f+.075f);
+                                Color c=Color.Lerp(Roots[g.Region,type],Tops[g.Region,type],v.y*1.51f+.035f);
                                 c*=sat*(color.r/255f);
                                 color=c;
                             }
-                            else if(part==2) v*=1.45f;
+                            else if(part==2) { v*=.97f; v.y*=h; }
+                            else { v=v*size+scatter;
+                                if(type==2) color=new Color32(255,(byte)(color.g*.82f),66,255);
+                                else if(type==1) color=new Color32((byte)(color.r*.72f),color.g,(byte)(color.g*.72f),255); }
                             color.a=(byte)(part==1 ? 0 : 255);
                             verts.Add(center+v); uvs.Add(uv); colors.Add(color);
                         }
@@ -148,13 +156,26 @@ namespace Windwick
             mesh.SetVertices(v); mesh.SetColors(rgb); mesh.SetTriangles(tr,0);
             mesh.RecalculateNormals(); mesh.UploadMeshData(true); return mesh;
         }
-        public void Mark(int i,Bed bed)
+        public void Mark(int i,Bed bed,bool animate=true)
         {
-            status[i]=new Color32((byte)(bed==Bed.Growing ? g.Split(i) ? 38 : 0 : bed==Bed.Loose ? 128 : 255),0,0,255);
+            byte progress=status[i].g;
+            if(animate && bed==Bed.Loose) { progress=254; falling.Add(i); }
+            byte lay=animate ? status[i].a : (byte)128;
+            if(animate && bed==Bed.Loose) lay=(byte)(128+120*Mathf.Cos((g.Heading+36)*Mathf.Deg2Rad));
+            status[i]=new Color32((byte)(bed==Bed.Growing ? g.Split(i) ? 38 : 0 : bed==Bed.Loose ? 128 : 255),
+                progress,(byte)(g.Planted(i) ? 255 : 0),lay);
             dirty=true;
         }
         public void Flush()
         {
+            int decay=Mathf.Max(1,Mathf.CeilToInt(785*Time.unscaledDeltaTime));
+            for(int k=falling.Count-1;k>=0;k--)
+            {
+                int i=falling[k];
+                status[i].g=(byte)Mathf.Max(0,status[i].g-decay);
+                if(status[i].g==0) falling.RemoveAt(k);
+                dirty=true;
+            }
             if(!dirty) return;
             mask.SetPixels32(status); mask.Apply(false,false); dirty=false;
         }

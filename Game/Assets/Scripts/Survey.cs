@@ -20,6 +20,11 @@ namespace Windwick
                 File.WriteAllBytes(Path.Combine(dir,name+".png"),snap.EncodeToPNG());
                 Destroy(snap);
             }
+            bool DialOK()
+            {
+                float expected=Mathf.Lerp(118,-118,(float)game.Bag/game.Capacity);
+                return Mathf.Abs(Mathf.DeltaAngle(needle.localEulerAngles.z,expected))<1;
+            }
             yield return new WaitForSecondsRealtime(.65f);
             yield return Photo("Title");
             StartVoyage(); yield return Photo("Arrival");
@@ -29,6 +34,73 @@ namespace Windwick
                 previewHead=i; yield return Photo("Tool"+i);
             }
             quiet=false; previewHead=-1;
+            Show(Page.Workshop); yield return Photo("Store");
+            Show(Page.Bagging); yield return Photo("Bagging"); Inspect();
+            exhibit=1; yield return Photo("Workbench");
+            exhibit=3; orbitAngle=204; orbitTilt=32; yield return Photo("Vacuum");
+            Show(Page.Field);
+            // Compare the same swath before and after collection.
+            raised=true; lift=1; trim=true; pull=false; yaw=0; pitch=28; quiet=true;
+            for(int i=0;i<77;i++) {
+                game.Step(new Controls {Z=1,Trim=true});
+                if(i%2==0) yield return null;
+                if(i==39) yield return Photo("Spray");
+            }
+            trim=false;
+            for(int i=0;i<36;i++) game.Step(new Controls {Z=1});
+            yaw=180; pitch=34;
+            yield return new WaitForSecondsRealtime(.52f);
+            yield return Photo("Clippings");
+            pull=true;
+            for(int i=0;i<108;i++) {
+                game.Step(new Controls {Z=-1,Heading=180,Pull=true});
+                if(i%2==0) yield return null;
+                if(i==21) yield return Photo("Collecting");
+            }
+            pull=false;
+            for(int i=0;i<108;i++) game.Step(new Controls{Z=1,Heading=180});
+            yield return new WaitForSecondsRealtime(.6f);
+            yield return Photo("Mown");
+            raised=false; lift=0; yaw=180; pitch=6;
+            yield return Photo("Yard");
+            game=new Voyage(); LoadPort();
+            // Exercise the physical dial with actual harvested cargo.
+            var tester=new Pilot();
+            bool halfChecked=false;
+            for(int i=0;i<800 && game.Bag<game.Capacity;i++) {
+                game.Step(tester.Drive(game));
+                if(i%4==0) yield return null;
+                if(!halfChecked && game.Bag>=game.Capacity/2) {
+                    yaw=game.Heading; pitch=31;
+                    yield return new WaitForSecondsRealtime(.55f);
+                    yield return Photo("GaugeHalf");
+                    Debug.Log($"Half dial sample {game.Bag}/{game.Capacity} angle {needle.localEulerAngles.z}");
+                    halfChecked=game.Bag==game.Capacity/2 && DialOK();
+                }
+            }
+            yaw=game.Heading; pitch=31;
+            yield return new WaitForSecondsRealtime(.65f);
+            yield return Photo("GaugeFull");
+            Debug.Log($"Full dial {game.Bag}/{game.Capacity} angle {needle.localEulerAngles.z}");
+            if(!halfChecked || game.Bag!=game.Capacity || !DialOK())
+            { Debug.LogError("Catcher dial failed to track fill"); Application.Quit(4); yield break; }
+            // Approach the feed rollers with a full load, then watch unloading.
+            for(int i=0;i<450 && game.Bag>0;i++) {
+                float x=Voyage.PressX-game.X,z=Voyage.PressZ-game.Z;
+                yaw=Mathf.Atan2(x,z)*Mathf.Rad2Deg; pitch=11;
+                if(Mathf.Abs(game.Distance(Voyage.PressX,Voyage.PressZ)-4.5f)<.044f) yield return Photo("Press");
+                game.Step(new Controls {X=x,Z=z,Heading=yaw});
+                if(i%5==0) yield return null;
+            }
+            yield return new WaitForSecondsRealtime(.23f);
+            yield return Photo("Feeding");
+            yield return new WaitForSecondsRealtime(.45f);
+            Debug.Log($"Unloaded dial {game.Bag}/{game.Capacity} angle {needle.localEulerAngles.z}");
+            if(game.Bag!=0 || !DialOK())
+            { Debug.LogError("Catcher dial failed to empty"); Application.Quit(5); yield break; }
+            quiet=false;
+            game=new Voyage(); LoadPort(); Show(Page.Field);
+            if(System.Array.IndexOf(args,"-toolsOnly")>=0) { Application.Quit(0); yield break; }
             var bot=new Pilot();
             for(int port=0;port<Route.Stops;port++)
             {
@@ -75,7 +147,12 @@ namespace Windwick
                     if(i==15 && port==0) yield return Photo("Harvest");
                     if(i==27 && port==14) { Show(Page.Chart); yield return Photo("TallMap"); Show(Page.Field); }
                     if(i==27 && port==53) { Show(Page.Chart); yield return Photo("LastMap"); Show(Page.Field); }
-                    if(i==12 && port==42) { Show(Page.Workshop); yield return Photo("LateShop"); Show(Page.Field); }
+                    if(i==12 && port==42) {
+                        Show(Page.Workshop); yield return Photo("LateShop");
+                        Show(Page.Bagging); yield return Photo("Fitted");
+                        Inspect(); exhibit=2; yield return Photo("Triple");
+                        Show(Page.Field);
+                    }
                     if(i==25 && port==0) { useTouch=true; yield return Photo("Touch"); useTouch=false; }
                     if(i==74 && port==0)
                     {
@@ -94,7 +171,7 @@ namespace Windwick
                 Show(Page.Arrival);
             }
             yield return Photo("Finale");
-            Debug.Log($"Complete: {game.Time:F1}s, {game.Ranks} purchases, {game.LifetimeSold} pressed");
+            Debug.Log($"Complete: {game.Time:F1}s, {game.Ranks} ranks, {game.Bagger} add-ons, {game.LifetimeSold} pressed");
             Application.Quit(0);
         }
     }

@@ -604,12 +604,7 @@ def bee():
 
 
 if __name__ == '__main__':
-    for build in (rig, rigNeedle, comb, combMotion, reel, reelMotion,
-                  turbine, turbineMotion, crown, crownMotion, bee):
-        pack.begin()
-        if build.__name__ in MOTION_ORIGINS:
-            build(assembled=False)
-        else:
-            build()
-        pack.capture(build.__name__)
+    pack.begin()
+    bee()
+    pack.capture('bee')
     pack.save('equipment')

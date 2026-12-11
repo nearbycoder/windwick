@@ -29,7 +29,7 @@ namespace Windwick
             "The foundry is casting the new cable joints. Bring its six relay stations online to get the parts to the harbor.",
             "The repair tug has reached the capital. Light the final approach and the keeper can guide the first passenger ferry home."};
         public static readonly string[] JobNames={"Approach","Seed rescue","Relay chain","Clear channel","Wild harvest","Harbor lights"};
-        public static readonly string[] Specialty={"Power rake","Spiral feeder","Petal rake","Prism paddles","Dock sweeper","Thaw roller","Dune feeder","Prism paddles","Star brush"};
+        public static readonly string[] Specialty={"Turf rake","Spiral feeder","Petal rake","Ripple reel","Dock sweeper","Thaw roller","Dune feeder","Ripple reel","Crown mulcher"};
         static readonly int[] WidthOffset={0,16,-12,9,-4,12}, DepthOffset={0,-9,18,2,16,11};
         public static int Width(int p) => (int)(1.225f*(p==0 ? 48 : p==1 ? 76 : p==2 ? 104 : 110+8*(p/Legs)+WidthOffset[p%Legs]));
         public static int Depth(int p) => (int)(1.225f*(p==0 ? 40 : p==1 ? 58 : p==2 ? 78 : 94+7*(p/Legs)+DepthOffset[p%Legs]));

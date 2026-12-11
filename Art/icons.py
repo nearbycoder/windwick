@@ -15,6 +15,8 @@ import pack
 import equipment as kit
 import island
 import specials
+import decks
+import mower
 
 OUT = Path(__file__).resolve().parent.parent / 'Game' / 'Assets' / 'Resources' / 'Icons'
 V = Vector
@@ -22,43 +24,17 @@ X, Y, Z = kit.X, kit.Y, kit.Z
 PI = math.pi
 
 
-def bag():
-    # Waxed teal canvas, a rolled lid, and two leather keepers.
-    b, hose = kit.box, kit.hose
-    brown, caramel, barley = '#723621', '#be5522', '#ffbc4a'
-    b((0,0,7), (316,170,264), kit.OCEAN, 50, seg=6)
-    b((0,0,-83), (322,172,96), brown, 34, seg=5)
-    b((0,-22,8), (308,163,219), kit.TEAL, 39, seg=5)
-    for s in (-1,1):
-        b((s*153,0,-35),(61,133,141), kit.OCEAN, 26, seg=5)
-        b((s*159,0,10),(62,145,45), barley, 16, seg=4)
-        b((s*161,0,26),(58,127,12), kit.IVORY, 5)
-        kit.drum((s*156,0,81), X, 28, 27, brown, 6)
-        kit.drum((s*165,0,81), X, 21, 16, kit.SUN, 4)
-        kit.bolt((s*176,0,81), X*s, 11)
-    hose([(-85,25,100),(-85,25,201),(85,25,201),(85,25,100)],20,brown,16,42)
-    kit.drum((0,25,202),X,23,104,caramel,6)
-    b((0,-10,102),(331,206,90),kit.IVORY,40,seg=6)
-    b((0,-91,59),(316,76,126),kit.IVORY,26,seg=5)
-    b((0,-93,69),(320,80,121),kit.MINT,27,seg=5)
-    b((0,-11,116),(335,203,78),kit.TEAL,36,seg=6)
-    b((0,-44,-45),(255,136,124),kit.OCEAN,29,seg=5)
-    for s in (-1,1):
-        x = s*97
-        b((x,-8,149),(46,155,21),brown,9)
-        b((x,-109,48),(45,55,186),brown,21,seg=4)
-        b((x,-131,33),(38,18,125),caramel,8,seg=4)
-        b((x,-139,16),(63,21,58),kit.SUN,8,seg=3)
-        b((x,-149,15),(42,8,34),brown,3)
-        b((x,-152,9),(10,10,29),kit.LEMON,3)
-        kit.drum((x,-139,70),Y,8,9,barley,2)
-    # Embroidered sprout patch.
-    kit.drum((0,-131,66),Y,47,13,kit.GOLD,5,32)
-    kit.drum((0,-138,66),Y,41,8,kit.IVORY,3,32)
-    for s in (-1,1):
-        contour = [(0,48),(1,68),(10,80),(30,85),(27,65),(19,55)]
-        pts = [(s*x,-145,z) for x,z in contour]
-        kit.shape('Leaf',pts,[tuple(range(len(pts)))[::-s]],kit.OCEAN)
+def deck_icon(kind):
+    decks.pickup(kind)
+    def install(builder,offset):
+        old=set(bpy.context.scene.objects)
+        builder()
+        for obj in set(bpy.context.scene.objects)-old:
+            obj.location+=Vector(offset)
+    install(lambda:decks.pickup_motion(kind),(0,.4,-.015))
+    install(decks.roller,(0,.109,-.111))
+    for side in (-1,1):
+        install(decks.wheel,(side*.564,.174,-.054))
 
 
 def mark():
@@ -156,9 +132,9 @@ if __name__ == '__main__':
         ('cart',specials.cart,(-.68,1,.52),-5),
         ('post',specials.post,(.6,-1,.36),-5),
         ('bee',kit.bee,(-.54,-1,.24),-6,.956),
-        ('head',kit.reel,(.78,-1,.53),-9),
-        ('fan',kit.turbine,(-.63,1,.51),6),
-        ('bag',bag,(.42,-1,.32),-5),
+        ('head',lambda:deck_icon('Reel'),(-.60,1,.59),-9),
+        ('fan',lambda:deck_icon('Vac'),(.64,1,.49),6),
+        ('bag',mower.catcher,(.7,-1,.54),-5),
         ('press',lambda: island.make_mesh('press',island.press),(.57,-1,.40)),
         ('relay',lambda: island.make_mesh('relay',island.relay),(-.16,-1,.16)),
         ('mark',mark,(.31,-1,.23),-5,.94)

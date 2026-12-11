@@ -6,11 +6,11 @@ namespace Windwick
     {
         public const int Tracks=6;
         readonly int[] level=new int[Tracks];
-        public static readonly string[] Modules={"Cutter","Satchel","Suction","Bumble","Rover","Dynamo"};
+        public static readonly string[] Modules={"Mower","Catcher","Pickup","Bumble","Rover","Dynamo"};
         static readonly string[][] Items={
-            new[]{"Pocket comb","Tide reel","Twin reel","Sunwheel","Solar crown"},
-            new[]{"Canvas bag","Waxed pack","Bellows pack","Cargo pod","Freight pod"},
-            new[]{"Hand fan","Sea breeze","Gale intake","Whirlwind","Cyclone"},
+            new[]{"Sickle bar","Spiral reel","Twin reel","Twin rotary","Triple rotary"},
+            new[]{"Cloth bin","Mesh bin","Vented bin","Grass hopper","Max hopper"},
+            new[]{"Brush vacuum","Power brush","Twin fan","Cyclone","Turbo cyclone"},
             new[]{"Offline","Bee scout","Bee courier","Express bee","Queen bee"},
             new[]{"Offline","Trail rover","Row finder","Field scout","Meadow pilot"},
             new[]{"Hand crank","Copper coil","Field post","Twin cell","Flux drive"}};
@@ -19,8 +19,8 @@ namespace Windwick
             new[]{70,430,1380,2370},new[]{270,1450,2280,2930},
             new[]{1400,2050,2460,3060},new[]{430,840,1550,2580}};
         static readonly int[] Caps={90,180,360,630,1050};
-        static readonly float[] Radii={.58f,.84f,1.06f,1.36f,1.72f};
-        static readonly float[] Periods={.25f,.20f,.16f,.14f,.105f};
+        static readonly float[] Radii={.56f,.71f,1.04f,1.30f,1.60f};
+        static readonly float[] Periods={.08f,.06f,.05f,.04f,.035f};
         public int Level(Module m) => level[(int)m];
         public int Ranks => level[0]+level[1]+level[2]+level[3]+level[4]+level[5];
         public string Item(Module m,int offset=0)
@@ -41,14 +41,33 @@ namespace Windwick
             return true;
         }
         static float Rise(int n,float half) => n/(n+half);
-        static float WidthAt(int n) => n<=4 ? Radii[n] : 1.72f+1.88f*Rise(n-4,25);
+        static float WidthAt(int n) => n<=4 ? Radii[n] : 1.60f+.66f*Rise(n-4,25);
         static int BagAt(int n) => n<=4 ? Caps[n] : 1050+80*(n-4);
-        static float PullAt(int n) => 1.42f+.53f*Math.Min(4,n)+3.3f*Rise(Math.Max(0,n-4),23);
+        static float PullAt(int n) => 1.12f+.24f*Math.Min(4,n)+1.39f*Rise(Math.Max(0,n-4),23);
         static float FlightAt(int n) => n<3 ? TransitMax : n==3 ? 2.25f : 1.65f*(1-Rise(n-4,14))+.24f;
-        public int Capacity => BagAt(level[1]);
-        public float Radius => WidthAt(level[0])*(Gust>0 ? 1.28f : 1)*(Special ? .78f : 1);
+        // Optional equipment. Lighting beacons unlocks the offer, never the purchase.
+        public int Bagger {get; private set;}
+        public bool AutoBag {get; private set;}
+        public const int LinkCost=950, CompactorCost=3600;
+        public const int LinkLights=3, CompactorLights=9;
+        public int BaggerPrice => Bagger==0 ? LinkCost : CompactorCost;
+        public int BaggerGate => Bagger==0 ? LinkLights : CompactorLights;
+        public bool BaggerAvailable => Bagger<2 && (Season>0 || Lights>=BaggerGate);
+        public bool FitBagger()
+        {
+            if(!BaggerAvailable || Cash<BaggerPrice) return false;
+            Cash-=BaggerPrice;
+            Bagger++;
+            if(Bagger==1) AutoBag=true;
+            return true;
+        }
+        public void ToggleBagger() { if(Bagger>0) AutoBag=!AutoBag; }
+        int LoadAt(int n) => BagAt(n)*(Bagger>=2 ? 3 : 2)/2;
+        public int Capacity => LoadAt(level[1]);
+        public float Radius => WidthAt(level[0])*(Special ? .90f : 1);
+        public int Decks => level[0]<2 ? 1 : level[0]<4 ? 2 : 3;
         public float PullRadius => PullAt(level[2]);
-        public float RoverRadius => .82f+1.58f*Rise(level[4],14);
+        public float RoverRadius => .56f+.47f*Rise(level[4],14);
         public float FieldRate {get; private set;}
         public bool Special {get; private set;}
         public int Required(Module m)
@@ -80,7 +99,7 @@ namespace Windwick
         {
             if((uint)m>=Tracks || level[(int)m]<=Required(m)) return false;
             for(int i=0;i<Stages;i++) if(Powered(i) && level[(int)m]<=RankAt(m,i)) return false;
-            if(m==Module.Satchel && Bag>BagAt(level[1]-1)) return false;
+            if(m==Module.Satchel && Bag>LoadAt(level[1]-1)) return false;
             if(m==Module.Bee && Transit>0) return false;
             return true;
         }
@@ -119,10 +138,10 @@ namespace Windwick
             switch(m)
             {
                 case Module.Head: return $"{WidthAt(n)*2:0.00} m span, faster cuts";
-                case Module.Satchel: return $"{BagAt(n):N0} cuttings per load";
+                case Module.Satchel: return $"{LoadAt(n):N0} cuttings per load";
                 case Module.Fan: return $"{PullAt(n):0.00} m reach, stronger pull";
                 case Module.Bee: return n==1 ? "Gathers loose grass" : n==2 ? "Delivers full bags" : $"{FlightAt(n):0.00}s trips, wider pickup";
-                case Module.Rover: return n==1 ? "Cuts along your trail" : $"{.82f+1.58f*Rise(n,14):0.00} m auto trim radius";
+                case Module.Rover: return n==1 ? "Cuts along your trail" : $"{.56f+.47f*Rise(n,14):0.00} m auto trim radius";
                 default: return n==2 ? "Field press, faster boat" : $"{6+5*Rise(n,22):0.0}s gust, {(17+13*Rise(n,12))*3.6:0.0} km/h boat";
             }
         }

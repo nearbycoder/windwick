@@ -17,45 +17,62 @@ def mesh(name, verts, faces, colors):
         poly.material_index=palette.index(col)
     data.update()
 
-# Wind and harvesting use vertex elevation relative to the root plane.
+# Six-point variegated foliage. Every rooted clump fans outward and turns
+# towards the tip. A short middle tier keeps soil from showing between roots.
 for variant in range(4):
     pack.begin()
     v=[]; f=[]; c=[]
-    for j in range(15 if variant!=3 else 6):
-        a=rng.uniform(0,tau)
-        x,y=rng.uniform(-.205,.205),rng.uniform(-.205,.205)
+    for j in range(18 if variant!=3 else 8):
+        group=j//3
+        if j%3==0:
+            x,y=rng.uniform(-.177,.177),rng.uniform(-.177,.177)
+            phase=rng.uniform(0,tau)
+        a=phase+j*2.4+rng.uniform(-.4,.4)
         dx,dy=cos(a),sin(a)
-        h=rng.uniform(.48,.93)
-        w=rng.uniform(.026,.051)
-        lean=rng.uniform(-.22,.23)
+        h=rng.uniform(.32,.685) * (1 if j%3 else .78)
+        w=rng.uniform(.015,.032) * (1.43 if variant==3 else 1)
+        lean=rng.uniform(.065,.22)
+        angle=a+pi/2
         k=len(v)
-        v.extend([(x-dx*w,y-dy*w,-.01),(x+dx*w,y+dy*w,-.01),
-          (x-dx*w*.58-dy*lean*.33,y-dy*w*.58+dx*lean*.33,h*.60),
-          (x+dx*w*.58-dy*lean*.33,y+dy*w*.58+dx*lean*.33,h*.60),
-          (x-dy*lean,y+dx*lean,h)])
-        f.extend([(k,k+1,k+3,k+2),(k+2,k+3,k+4)])
-        c.extend([rng.choice(['#ffffff','#dfe4dc','#edf3ef','#c5d2c1'])]*2)
+        for t,wf,curve in [(0,1,0),(.48,.83,.17),(.83,.48,.55)]:
+            b=angle+t*.83
+            for side in [-1,1]:
+                v.append((x+dx*(.032+lean*curve)+side*w*wf*cos(b),
+                          y+dy*(.032+lean*curve)+side*w*wf*sin(b),h*t-.008))
+        v.append((x+dx*(lean+.032),y+dy*(lean+.032),h))
+        f.extend([(k,k+1,k+3,k+2),(k+2,k+3,k+5,k+4),(k+4,k+5,k+6)])
+        c.extend([rng.choice(['#ffffff','#dfe4dc','#edf3ef','#c5d2c1'])]*3)
     mesh('grass',v,f,c)
     pack.capture('grass'+str(variant))
 
+# A low windrow of severed blades. Dark blades form a bed underneath the
+# curled, straw-tipped stems that catch the light at pickup height.
 pack.begin()
 v=[]; f=[]; c=[]
-for j in range(10):
-    a=rng.uniform(0,tau)
-    x,y=rng.uniform(-.12,.12),rng.uniform(-.12,.12)
-    z=.09+.01*j
+for j in range(9):
+    a=rng.uniform(-.83,.83)
+    x,y=rng.uniform(-.05,.05),rng.uniform(-.085,.085)
+    length=rng.uniform(.112,.173)
+    height=rng.uniform(.10,.158)+j*.007
     dx,dy=cos(a),sin(a)
     k=len(v)
-    v.extend([(x-dx*.13,y-dy*.13,z-.04),(x-dy*.055,y+dx*.055,z+.02),
-              (x+dx*.13,y+dy*.13,z-.04),(x+dy*.05,y-dx*.05,z)])
-    f.append((k,k+1,k+2,k+3))
-    c.append(rng.choice(['#d0e653','#f0f984','#ffdc5d','#94bb34']))
+    for t,z,width in [(-1,.048,.008),(-.19,height,.025),(.61,height*.76,.014)]:
+        for side in (-1,1):
+            v.append((x+t*length*dx-dy*width*side,y+t*length*dy+dx*width*side,
+                      z+side*.011))
+    v.append((x+length*dx,y+length*dy,.072+height*.37))
+    f.extend([(k,k+1,k+3,k+2),(k+2,k+3,k+5,k+4),(k+4,k+5,k+6)])
+    c.extend([rng.choice(['#6e9a29','#629526','#a4bc33']),
+              rng.choice(['#d0dd42','#ffe65b','#b9da43','#e4df4b']), '#fff498'])
 mesh('piles',v,f,c)
 pack.capture('piles')
+# Paired leaf fragments catch light on opposite planes as each tuft tumbles.
 pack.begin()
-mesh('chaff',[(-.03,0,0),(.03,0,0),(.032,0,.09),(-.024,0,.09),(0,.06,.2)],[(0,1,2,3),(3,2,4)],['#c6ed46','#fff677'])
+mesh('chaff',[(0,-.081,0),(-.017,0,.026),(.017,0,.013),(.004,.082,0),
+              (-.039,-.031,.01),(.011,.016,.047),(.02,.029,.01),(.048,.051,.057)],
+     [(0,1,2),(1,3,2),(4,5,6),(5,7,6)],['#9acc40','#f7ed72','#8ac949','#e5ed6c'])
 pack.capture('chaff')
-
+rng=random.Random(702)
 pack.begin()
 # Unity stretches each ray to its shoreline. Radius 0..1 is normalized meadow,
 # while every radius past 1 encodes metres from the lip. Never jitter angles.
@@ -106,10 +123,10 @@ pack.capture('orb')
 pack.begin()
 bpy.ops.mesh.primitive_cube_add(size=1)
 obj=bpy.context.object
-obj.scale=(1.25,.84,.12)
+obj.scale=(1.15,.769,.113)
 bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
-m=obj.modifiers.new('edges','BEVEL');m.width=.052;m.segments=2
-obj.data.materials.append(pack.mat('limestone','#efd9aa'))
+m=obj.modifiers.new('edges','BEVEL');m.width=.023;m.segments=2
+obj.data.materials.append(pack.mat('limestone','#9f9684'))
 pack.capture('paver')
 
 pack.begin()

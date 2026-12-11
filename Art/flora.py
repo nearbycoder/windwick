@@ -44,7 +44,7 @@ def face(color, *points):
     indices.append(palette.setdefault(color, len(palette)))
 
 
-def model(name, draw):
+def model(name, draw, saturation=1.0):
     global polygons, vertices, palette, indices
     pack.begin()
     polygons, vertices, palette, indices = [], [], {}, []
@@ -53,11 +53,28 @@ def model(name, draw):
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(vertices, [], polygons)
     for code in palette:
+        if saturation!=1.0:
+            rgb = bytes.fromhex(code)
+            grey = .24*rgb[0]+.64*rgb[1]+.12*rgb[2]
+            code = bytes(int(grey*(1-saturation)+v*saturation) for v in rgb).hex()
         if code not in materials:
             materials[code] = pack.mat('Coast ' + code, code)
         mesh.materials.append(materials[code])
     mesh.polygons.foreach_set("material_index", indices)
     mesh.update()
+    if name == 'stone':
+        # Soften worn surfaces but retain sharp edges at the larger fractures.
+        rock = bmesh.new()
+        rock.from_mesh(mesh)
+        bmesh.ops.remove_doubles(rock, verts=list(rock.verts), dist=.00001)
+        rock.normal_update()
+        for f in rock.faces:
+            f.smooth = True
+        for edge in rock.edges:
+            edge.smooth = edge.calc_face_angle(0) < .92
+        rock.to_mesh(mesh)
+        rock.free()
+        mesh.update()
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
     pack.capture(name)
@@ -111,64 +128,169 @@ def leaf(start, tip, width, color, light=None):
     face(light or color, start, tip, mid - lateral)
 
 
-bark = ['593c39', '69443a', '80513b', '956043', 'a46843']
-needles = ['175354', '176057', '1a725f', '298966', '43a46c', '6fba6b']
-oak_leaf = ['206250', '287a51', '458f46', '65a743', '85bb44', 'accc51', 'cddb67']
-stem = ['34704b', '408a4c', '75ab49']
-grass = ['267550', '388d50', '5bad52', '82be4d', 'b1d951']
+bark = ['38332d', '504139', '635041', '73604a', '88745c']
+needles = ['15362f', '1d4735', '24533a', '386943', '507a44', '789253']
+oak_leaf = ['1a3c27', '2d5331', '3a642e', '50793a', '648840', '829c49', '9baf60']
+stem = ['315536', '476638', '7f9755']
+grass = ['345432', '517038', '688649', '809b53', 'a6b568']
 
 
 def roots(radius, count):
     for i in range(count):
         d = radial(golden*i)
-        twig([d*.12 + up*radius*1.65, d*radius*.85 + up*.1, d*radius*rand(1.8, 2.55) - up*.07],
-             [radius*.46, radius*.55, .045], bark, 5)
+        twig([d*.08 + up*radius*1.65, d*radius*.87 + up*.13,
+              d*radius*rand(1.61, 2.73) - up*.11],
+             [radius*.48, radius*.46, .023], bark, 5)
+
+
+def trunk(path, widths, timber, n=13):
+    """Ridges of bark follow the taper and fork into short, darker fissures."""
+    path = list(map(V, path))
+    sections = []
+    for i in range(len(path)-1):
+        for t in (0, .36, .71):
+            sections.append((path[i].lerp(path[i+1], t),
+                             widths[i]*(1-t) + widths[i+1]*t))
+    sections.append((path[-1], widths[-1]))
+    angles = [(i+rand(-.2, .2))*tau/n for i in range(n)]
+    tones = [pick(timber[1:]) for i in angles]
+    for index, (p, width) in enumerate(sections):
+        rim = [p + radial(a+.086*sin(p.z*1.26)) * width * rand(.932, 1.068)
+               for a in angles]
+        if index:
+            for j in range(n):
+                a, b, c, d = last[j-1], last[j], rim[j], rim[j-1]
+                color = tones[j] if rand(0, 1) < .84 else pick(timber[1:])
+                if index < 10 and rand(0, 1) < .52:
+                    # Crevices fade into the grain instead of forming stripes.
+                    h = a.lerp(b, rand(.23, .77))
+                    tip = d.lerp(c, rand(.17, .79))
+                    edge = h.lerp(b, .22)
+                    face(color, a, h, tip, d)
+                    face(pick(timber[:2]), h, edge, tip)
+                    face(color, edge, b, c, tip)
+                else:
+                    face(color, a, b, c, d)
+        last = rim
+    face(timber[-1], *rim)
+
+
+def branchlet(start, tip, thickness, color):
+    """Two crossed tapered surfaces for twigs too small to need a cylinder."""
+    axis = (tip-start).normalized()
+    u = axis.orthogonal().normalized()*thickness
+    v = axis.cross(u)
+    face(color, start-u, start+u, tip)
+    face(color, start-v, start+v, tip)
+
+
+def conifer(snow=False):
+    height = 8.45 if snow else 7.08
+    timber = bark if not snow else ['383336', '524440', '6c5851', '827063']
+    def axis(t):
+        return V((.31*t-.147*sin(t*tau), .082*sin(8*t), t*height))
+    roots(.257, 6)
+    trunk([axis(f) for f in (-.025,.049,.207,.37,.53,.71,.86,.99)],
+          [.316,.211,.16,.134,.107,.081,.047,.012], timber, 10)
+    for i in range(11):
+        # Dead snags below the canopy reveal old growth.
+        p = axis(rand(.098, .331))
+        d = radial(i*golden)
+        twig([p,p+d*.193,p+d*rand(.25,.61)-up*.099], [.029,.021,.007], timber, 4)
+    palette = needles if not snow else ['163033','204044','305655','41655a','53826a','769384']
+    white = ['a8c0cb','c9d9de','e1e8e9','f0f2ef']
+    for i in range(59):
+        t = .21+.772*(i+rand(-.42,.42))/59
+        p = axis(t)
+        d = radial(i*golden+rand(-.147,.147))
+        side = up.cross(d)
+        length = (.16+2.26*(1-t)**.85) * rand(.722,1.134) * (1.14 if snow else 1.)
+        sag = rand(.11,.25) * (1.43 if snow else 1.)
+        def bough(f):
+            return p + (d*f + side*f*f*.106 - up*(sin(f*2.57)*sag-f*(t-.37)*.76))*length
+        tip = bough(1)
+        if t < .78:
+            twig([p,bough(.39),bough(.79),tip],
+                 [.017*length+.01,.016*length,.009*length,.0026], timber, 4)
+        else:
+            branchlet(p,tip,.011,timber[1])
+        # Unequal fans of secondary branches interrupt the outline. Their
+        # needle sprays turn up toward the sun, even on a drooping limb.
+        for j in range(11 if snow else 13):
+            f = .081+j*.066
+            v = side*(1 if j%2 else -1)
+            span = length*(.35-.22*f)*rand(.62,1.18)
+            origin = bough(f)
+            end = bough(f+.17)+v*span+up*rand(-.133,.121)
+            mid = origin.lerp(end,.52)+up*.035
+            lit = min(4, int(.45+t*1.7+f*1.31+rand(-.33,1.18)))
+            size = min(.179,.043+.094*length)
+            face(palette[max(0,lit-1)], origin, mid-d*size, end, mid+d*size)
+            for k in range(5):
+                anchor = origin.lerp(end,.12+k*.184)
+                direction = d*(1 if k%2 else -.53)+v*.815
+                q = anchor+direction*size*rand(.57,1.321)+up*rand(.027,.171)
+                w = (.55*d-.55*v)*size
+                face(palette[min(5,lit+pick([-1,0,0,1]))], anchor-w*.44, anchor+w*.61, q)
+                if k%2:
+                    face(palette[lit], anchor-up*.033, q, anchor+up*.064)
+            if snow and j%3:
+                r = mid+up*.121
+                face(pick(white[1:]),origin+up*.064,mid+d*size,r,end+up*.056)
+                face(pick(white),end+up*.056,mid-d*size,origin+up*.064,r)
+    for i in range(23):
+        t = rand(.898,.997)
+        p = axis(t)
+        leaf(p,p+radial(i*golden)*.146+up*rand(.081,.254),.055,
+             palette[3],pick(white) if snow else palette[5])
 
 
 def pine():
-    roots(.29, 6)
-    twig([(0, 0, -.2), (0, 0, .48), (-.12, .07, 1.65), (-.05, .07, 2.75),
-          (.22, -.02, 4.3), (.38, 0, 5.85), (.42, .05, 6.55)],
-         [.38, .23, .194, .16, .115, .075, .023], bark[:4], 8)
-    # Swept, overlapping fans with lowered outer corners and golden new growth.
-    for k, (x, height, extent, count) in enumerate([
-            (-.1, 1.88, 1.83, 8), (-.03, 2.73, 1.68, 8), (.14, 3.55, 1.48, 7),
-            (.26, 4.33, 1.23, 6), (.32, 5.0, .96, 6), (.37, 5.6, .74, 5)]):
-        for i in range(count):
-            a = i*tau/count + golden*k + rand(-.12, .12)
-            d, side = radial(a), radial(a+tau/4)
-            length = extent*rand(.84, 1.14)
-            base = V((x, .04, height + rand(-.21, .21)))
-            if k < 2:
-                twig([base + up*.22, base + d*length*.43 - up*.1, base + d*length*.84],
-                     [.078, .046, .018], bark[:3], 4)
-            # A fan has a high inner peak, swept lower edge and kicked-up tip.
-            peak = base + d*length*.29 + up*(.47+.28*length)
-            bottom = base + d*length*.54 - up*.15
-            u = length*(.55 if count > 6 else .67)
-            rim = [base + d*length*f + side*u*w + up*rise*length
-                   for f, w, rise in [(-.08, 0, .15), (.30, -.87, .02), (.65, -.94, -.04),
-                                      (.88, -.61, -.08), (.82, -.3, -.02), (1, 0, .025),
-                                      (.83, .28, -.03), (.93, .57, -.05), (.68, .95, -.02),
-                                      (.32, .89, .05)]]
-            hi = min(5, 2 + k//2 + pick([0, 0, 1]))
-            for j in range(len(rim)):
-                face(needles[hi - (j % 3 == 1)], rim[j-1], rim[j], peak)
-                face(needles[max(0, hi-2)], rim[j], rim[j-1], bottom)
-            for j in (3, 5, 7):
-                q = peak.lerp(rim[j], .6)
-                leaf(q, rim[j] + d*.15 + up*.09, .077, needles[min(5, hi+1)], needles[hi])
-    for i in range(3):
-        p = V((.41, .045, 5.68 + i*.4))
-        edge = [p + radial(j*tau/10)*(.58-.15*i)*rand(.68, 1) + up*rand(-.18, .12) for j in range(10)]
-        for j in range(10):
-            face(needles[pick([3, 4, 5])], edge[j-1], edge[j], p + up*(.95-.14*i))
-        face(needles[2], *reversed(edge))
+    conifer()
+
+
+def canopy(p, radii, colors, stems=10, timber=bark, density=6):
+    """Airy branching crown. Foliage is a spray of folded leaves at each tip."""
+    center = V(p)
+    rx, ry, rz = radii
+    offset = rand(0,tau)
+    for j in range(stems):
+        d = radial(offset+j*golden+rand(-.366,.366))
+        side = up.cross(d)
+        z = (j+.5)*2/stems-1
+        h = (1-z*z)**.5
+        end = center + V((d.x*h*rx, d.y*h*ry, z*rz))*rand(.745,1.07)
+        fork = center.lerp(end,.53)+side*.12*rx-up*.121*rz
+        branchlet(center,fork,.029*rx,timber[1])
+        branchlet(fork,end,.018*rx,timber[2])
+        level = .41+.241*z+rand(-.14,.13)
+        for k in range(density):
+            cross = side*(1 if k%2 else -1)
+            q = center.lerp(end,.31+.132*k)
+            q += (cross*rand(.051,.341)+d*rand(.026,.189))*rx + up*rz*rand(-.226,.263)
+            base = q.lerp(fork,.36)
+            # Darker inner leaves fill out the branch. Smaller silhouettes at
+            # the perimeter preserve negative space between neighboring sprays.
+            a = rx*rand(.122,.213)
+            b = up*rz*rand(.03,.196)
+            vein = q + d*a*.817
+            face(color_at(colors,level-.229),fork,base+cross*a,vein,base-cross*a)
+            for m in range(6):
+                angle = m*golden+rand(-.397,.397)
+                direction = radial(angle)
+                lateral = up.cross(direction)
+                root = base.lerp(vein,rand(.26,.98))
+                tip = root+direction*rand(.68,1.54)*a+b*rand(-.91,1.3)
+                width = lateral*a*rand(.28,.51)
+                light = level + .152*k/density + rand(-.215,.24)
+                face(color_at(colors,light),root-width,tip,root+width)
+                if m%3 == 0:
+                    face(color_at(colors,light-.128),root-width*.56,tip,root+up*a*.513)
 
 
 def oak():
     roots(.48, 8)
-    twig([(0, 0, -.21), (0, 0, .34), (-.2, .01, 1.18), (-.17, .07, 1.69),
+    trunk([(0, 0, -.21), (0, 0, .34), (-.2, .01, 1.18), (-.17, .07, 1.69),
           (.22, .14, 2.45), (.57, .04, 3.00), (.66, .04, 3.65), (1.28, 0, 4.74)],
          [.59, .44, .334, .31, .27, .21, .15, .08], bark, 9)
     # Prevailing wind is from the left. The upper limbs reach further downwind.
@@ -191,31 +313,32 @@ def oak():
             d = radial(rand(0, tau))
             twig([c, V(c)+d*.52+up*.03, crown+d*.95], [.065, .045, .019], bark[:4], 4)
         colors = oak_leaf[:5] if crown.z < 4 else oak_leaf[1:]
-        tuft(crown, (size, size*.81, size*.68), colors, 2, .105)
-        for j in range(6):
-            d = radial(j*tau/6 + rand(-.31, .31))
-            center = crown + d*.76*size + up*rand(-.22, .37)
-            tuft(center, (size*.58, size*.47, size*.38), colors, rough=.17)
-            for _ in range(3):
-                origin = center + (d*.38 + up*rand(.0, .24))*size
-                leaf(origin, origin + d*rand(.22, .46) + up*rand(.04, .26), .10,
-                     pick(colors[-3:]), colors[-2])
+        canopy(crown, (size*1.17, size, size*.78), colors, stems=12)
 
 
 def bush():
-    for i in range(7):
-        center = radial(i*golden)*(.0 if not i else .52) + up*(.81 if not i else rand(.37, .63))
-        s = rand(.51, .65)
-        tuft(center, (s, s*.85, s*.86), oak_leaf[:5], 2 if not i else 1, .12)
-        for j in range(13):
-            d = radial(j*golden)
-            start = center + d*rand(.20, .42) + up*rand(-.22, .32)
-            leaf(start, start + d*rand(.17, .41) + up*rand(.13, .35), rand(.095, .164),
-                 pick(oak_leaf[2:5]), pick(oak_leaf[3:6]))
-        if i % 2:
-            for j in range(4):
-                v = center + radial(i*golden+j*.16)*.45 + up*rand(.16, .31)
-                tuft(v, (.062, .062, .067), ['b43836', 'ed5839', 'ff9035'], rough=.03)
+    # Young straight shoots bend under the weight of pairs of glossy leaves.
+    for i in range(22):
+        d = radial(i*golden)
+        reach = rand(.155,.91)
+        height = rand(.956,1.419)-reach*.561
+        base = d*rand(.017,.25)-up*.065
+        tip = d*reach+up*height
+        bend = base.lerp(tip,.61)+up*.184
+        branchlet(base,bend,.016,bark[1])
+        branchlet(bend,tip,.009,bark[2])
+        for j in range(9):
+            p = base.lerp(bend,j*.22) if j<5 else bend.lerp(tip,(j-4)*.24)
+            p += up*.018
+            level = min(5,int(.5+j*.43)+pick([0,1]))
+            for a in (-1,1):
+                v = radial(i*golden+a*rand(.43,1.74))
+                q = p + v*rand(.114,.286)+up*rand(-.039,.144)
+                leaf(p,q,rand(.034,.084),oak_leaf[level],oak_leaf[level+1])
+        if i%4==0:
+            for j in range(3):
+                v = tip+radial(j*golden)*.036
+                tuft(v,(.027,.027,.031),['561f24','8c3034','b44936'],rough=.027)
 
 
 shale = ['655d61', '776e6c', '887971', '9d9080', 'b4a48d', 'c9b698', 'dfcca8']
@@ -245,19 +368,35 @@ def stack(base, scale, layers, colors, sides=7, lean=0, slope=.0):
 
 
 def stone():
-    stack((0, 0, -.073), (.64, .506, .65),
-          [(0, .96, 0), (.26, 1.08, 2), (.55, .96, 3), (.60, .965, 5),
-           (.82, .84, 4), (1, .51, 5)], shale, 8, .165, -.096)
-    for j in range(3):
-        a = -.8 + j*2.72
-        p = radial(a)*rand(.38, .54)
-        stack(p - up*.05, (.214, .163, rand(.12, .29)),
-              [(0, 1, 1), (.68, .97, 3), (1, .63, 4)], shale, 5, .19, -.09)
-    for j in range(7):
-        p = V((rand(-.12, .28), rand(-.16, .11), .571))
-        p.z += (.106 - p.x)*.115
-        s = rand(.045, .091)
-        tuft(p, (s, s*.815, .0165), lichen, rough=.25)
+    # A weathered outcrop with irregular sheared strata. Each band follows
+    # the same eroded shoulder, broken by cracks and a thin quartz inclusion.
+    levels = [(-.14,.855),(.017,1),(.174,.971),(.245,.932),(.269,.937),
+              (.353,.882),(.475,.737),(.546,.537),(.601,.31)]
+    directions = [radial((i+rand(-.195,.195))*tau/15)*rand(.903,1.12) for i in range(15)]
+    hues = ['554f48','716a60','777069','817c73','85837d','908e84','9a978c','a4a299']
+    tones = [pick([0,0,1,-1]) for _ in directions]
+    for j,(height,scale) in enumerate(levels):
+        rim = []
+        for i,d in enumerate(directions):
+            x = scale*d.x*.669+height*.245
+            y = scale*d.y*.451-height*.113 + .063*sin(4*x)
+            z = height-x*.151 + .052*sin(y*7) + .046*cos(11*x) + rand(-.006,.006)
+            rim.append(V((x,y,z)) + d*rand(-.034,.034))
+        if j:
+            for k in range(15):
+                shade = [0,1,3,4,6,4,5,5,6][j]+tones[k]
+                if j>=7 and k%4==0:
+                    col = pick(['788057','8c8c63','84805f'])
+                else:
+                    col = hues[min(7,max(0,shade))]
+                face(col,prev[k-1],prev[k],rim[k],rim[k-1])
+        prev = rim
+    for i in range(15):
+        face(pick(hues[5:]),rim[i-1],rim[i],(.121,-.063,.599))
+    for j in range(5):
+        p = radial(j*golden)*rand(.451,.592)
+        size = rand(.089,.226)
+        tuft(p+up*.044,(size,size*.711,size*.655),hues,rough=.214,axis=up+p*.477)
 
 
 def sod(rim, top, colors):
@@ -435,22 +574,22 @@ def daisy(base, height, size, count=10, colors=('fffbdc', 'fffef5'), heart=('ffb
     twig([base, bend, head], [size*.086, size*.065, size*.053], stem, 3)
     for j in range(4):
         p = base.lerp(bend, .22+j*.26)
-        leaf(p, p + radial(j*golden)*height*.233 + up*height*.16, height*.063, grass[1], grass[3])
+        leaf(p, p + radial(j*golden)*height*.193 + up*height*.16, height*.032, grass[1], grass[3])
     blossom(head, size, up + d*rand(.25, .93), count, colors, heart)
 
 
 def bouquet():
-    for i in range(78):
+    for i in range(87):
         d = radial(i*golden)
         p = d*rand(.008, .328) - up*.013
         tip = p + up*rand(.18, .47) + d*rand(.073, .186)
         hue = pick([0, 0, 1, 2])
-        leaf(p, tip, rand(.028, .064), grass[hue], grass[hue+1])
-    for i in range(3):
-        daisy(radial(i*golden)*.234, rand(.42, .58), rand(.074, .103), 9)
-    for i in range(3):
-        daisy(radial(i*golden+1.31)*.26, rand(.37, .66), .106, 5,
-              ('fe6b4c', 'ff4c34', 'ef3746'), ('492d45', '67323b'))
+        leaf(p, tip, rand(.009, .029), grass[hue], grass[hue+1])
+    for i in range(4):
+        daisy(radial(i*golden)*.234, rand(.42, .58), rand(.033, .055), 11)
+    for i in range(2):
+        daisy(radial(i*golden+1.31)*.26, rand(.37, .66), .052, 5,
+              ('cd5844', 'd64331', 'bf4143'), ('492d45', '67323b'))
     for i in range(3):
         d = radial(i*golden+2.04)
         p = d*.128
@@ -458,12 +597,12 @@ def bouquet():
         twig([p, q], [.008, .004], stem, 3)
         for j in range(13):
             bud = q - up*(.017*j)
-            tip = bud + radial(j*golden)*(.035+j*.004) + up*.047
-            leaf(bud, tip, .033, pick(['716acf', '9b7aed', 'ab8cec']), 'b69bff')
+            tip = bud + radial(j*golden)*(.028+j*.002) + up*.036
+            leaf(bud, tip, .019, pick(['6e669f', '886fb2', '947fb0']), 'b2a0c5')
 
 
 if __name__ == '__main__':
     for draw in (pine, oak, bush, stone, cliff, islet, cloud, gull, bouquet, butterfly):
         model(draw.__name__, draw)
-    model('sprig', lambda: daisy(V(), .65, .112))
+    model('sprig', lambda: daisy(V(), .65, .061, 12))
     pack.save('flora')

@@ -157,6 +157,107 @@ def port(p, r, rim=gold, pane=glass):
         box((0,-.11,-.2*r), (.5*r,.014,.08*r), mint)
 
 
+def sash(p,w,h,paint='C7BFA9'):
+    """Recessed masonry reveal, painted timber sash and divided lights."""
+    with at(p):
+        box((0,0,0),(w+.19,.238,h+.246),'8B8373',.014)
+        box((0,-.121,0),(w+.091,.093,h+.138),paint,.011)
+        box((0,-.174,0),(w,.039,h),'243D47')
+        for side in (-1,1):
+            for top in (-1,1):
+                x=side*.247*w
+                z=top*.249*h
+                box((x,-.196,z),(.431*w,.019,.428*h),
+                    '62848A' if top>0 else '355761')
+                if top>0:
+                    box((x,-.21,z+.132*h),(.403*w,.009,.031*h),'9DAFA7')
+        box((0,-.218,0),(.049,.056,h+.019),paint)
+        box((0,-.221,0),(w+.041,.062,.053),paint)
+        box((0,-.133,-h*.5-.095),(w+.249,.338,.107),'ACAB98',.009)
+        box((0,-.068,h*.5+.101),(w+.311,.276,.127),'CBC3AD',.009)
+
+
+def wall_courses(w,d):
+    from random import Random
+    rng=Random(27)
+    for sign in (-1,1):
+        for width,depth,angle in ((w,d,pi if sign>0 else 0),
+                                  (d,w,sign*pi/2)):
+            with at(rot=(0,0,angle)):
+                for j in range(2):
+                    count=int(width/.489)
+                    dx=width/count
+                    for k in range(count):
+                        col=rng.choice(('73777A','707979','646C70','626C6D','898279'))
+                        box(((k+.5)*dx-width/2,-depth*.5-.057,.096+j*.194),
+                            (dx-.011,.03,.176),col)
+                for j in range(12):
+                    x=rng.uniform(-.47,.47)*width
+                    wear((x,-depth*.5-.003,rng.uniform(.52,2.639)),(.213,.079),
+                         rng.choice(('C6BDA8','D0C6B3','BFB9AB')),j)
+
+
+def lantern_window(p,angle,rise):
+    with at((0,0,0),(0,0,angle)):
+        with at(p,(-rise,0,0)):
+            sash((0,-.034,0),.537,.918,'C9C5B8')
+
+
+def ladder(z0,z1,bottom,top,width=.44):
+    def hanging(z):
+        return -bottom-(top-bottom)*(z-z0)/(z1-z0)
+    for side in (-1,1):
+        x=side*width/2
+        link((x,-bottom,z0),(x,-top,z1),.027,steel,n=7)
+        for i in range(6):
+            z=z0+.277+i*(z1-z0-.433)/5
+            link((x,hanging(z),z),(x,hanging(z)+.292,z),.024,darksteel,n=6)
+            panel((x,hanging(z)+.193,z),.068,.046,zinc,8)
+    count=int((z1-z0)/.331)
+    for i in range(count):
+        z=z0+.194+i*.334
+        link((-width/2,hanging(z),z),(width/2,hanging(z),z),.02,zinc,n=6)
+
+
+def tower_stucco():
+    """Expose scattered patches of undercoat on the salted windward face."""
+    from random import Random
+    rng=Random(61)
+    for lo,hi,r0,r1,paints in (
+        (.644,2.739,2.433,2.137,('BFB7A4','ADA89A')),
+        (2.897,4.972,2.121,1.954,('9B3B32','BC4A34')),
+        (5.194,7.498,1.941,1.753,('BCB6A7','C8C0B0')),
+        (7.719,9.65,1.737,1.589,('953F36','AB4437'))):
+        for j in range(27):
+            height=rng.uniform(lo,hi)
+            r=r0+(r1-r0)*(height-lo)/(hi-lo)
+            az=rng.randrange(32)*tau/32+pi/32
+            with at((0,0,height),(0,0,az)):
+                with at((0,-r*cos(pi/32)-.009,0),(-.092,0,0)):
+                    wear((rng.uniform(-.097,.097),0,0),
+                         (rng.uniform(.134,.307),rng.uniform(.031,.132)),
+                         rng.choice(paints),100*j+9)
+
+
+def coast_finish(name):
+    # The painted equipment keeps its own palette. Weathered building surfaces
+    # are deliberately quieter, with deeper shadow in windows and exposed timber.
+    if name not in ('lighthouse','cottage','mill','sails','flag','boat'):
+        return
+    mapping={chalk:'DFD8C7',cream:'D2C8B1',ochre:'B79C75',red:'A4392E',
+             brick:'773029',scarlet:'B84B34',oxblood:'502D2C',oak:'694832',
+             wood:'876749',pine:'967456',walnut:'4C342B',teal:'285957',
+             lagoon:'39746D',blue:'485966',iron:'283641',gold:'B88E4D',
+             mint:'93B1AD',glass:'5F8088',shine:'A4BAB4',rope:'AC906C',
+             stone:'555D60',brass:'966944','17757F':'295D57',
+             'D63C2C':'953F2B','EB5032':'88402C','FA5933':'B04A3A'}
+    if name=='mill':
+        mapping.update({red:'3C4851',brick:'303B44',scarlet:'505D60',
+                        oxblood:'273039','D43224':'454F52',teal:'3B5856'})
+    for j,c in enumerate(colors):
+        colors[j]=mapping.get(c,c)
+
+
 def window(p, shutters=True, garden=False):
     with at(p):
         box((0,0,0), (1.19,.08,1.44), oak)
@@ -195,7 +296,12 @@ def door(p):
             box((-.457+.183*i,-.129,.989), (.174,.042,1.964), teal if i%2 else "17757F")
         for z in (.18,1.843):
             box((0,-.164,z), (1.06,.06,.108), lagoon)
-        port((0,-.154,1.363), .313)
+        with at((0,-.118,1.421),scale=.618):
+            sash((0,0,0),.811,.804)
+        for side in (-1,1):
+            for z in (.341,1.77):
+                box((side*.411,-.19,z),(.222,.034,.063),darksteel)
+                stud((side*.442,-.211,z),.014)
         panel((.349,-.191,.78), .057, .13, gold, 8)
         box((0,-.086,2.14), (1.52,.32,.17), cream)
         box((0,-.21,.061), (1.55,.61,.128), stone, .035)
@@ -215,6 +321,7 @@ def cottage(keeper=False):
     box((0,0,h*.5), (w,d,h), chalk, .055)
     box((0,0,.193), (w+.1,d+.1,.39), stone)
     box((0,0,.41), (w+.12,d+.12,.076), cream)
+    wall_courses(w,d)
     # Symmetrical gables and a seam roof, with a darker drip edge.
     with at((0,0,h), (pi/2,0,0)):
         loft([[(-s, -.1, y), (s, -.1, y), (0, peak, y)] for y in (-d/2,d/2)], cream)
@@ -227,13 +334,17 @@ def cottage(keeper=False):
             mid = side*(length/2+.141)
             box((mid,0,0), (length+.39,d+.76,.205), walnut)
             box((mid,0,.118), (length+.384,d+.75,.142), brick)
-            for i in range(7):
-                x = side*(length+.324)/7*(i+.52)
-                box((x,0,.24-i*.009), ((length+.316)/7+.018,d+.8,.095),
-                    (red,"D63C2C",scarlet,red)[i%4])
-            for j in range(12):
-                y = ((j/11)-.5)*(d+.739)
-                box((mid,y,.244), (length+.381,.055,.104), "EB5032")
+            # Standing-seam red oxide roof with folded joints, galvanized
+            # drip edge and half-round gutters below the eaves.
+            for i in range(12):
+                y=((i+.5)/12-.5)*(d+.767)
+                box((mid,y,.207),(length+.374,(d+.766)/12,.051),
+                    ('954834','93432F','8D402F','9A4934')[i%4])
+            for j in range(13):
+                y=(j/12-.5)*(d+.764)
+                box((mid,y,.236),(length+.385,.035,.065),'74392B')
+                for k in (1,2):
+                    box((k*.473*mid,y,.263),(.089,.058,.023),'95604C')
             for end in (-1,1):
                 box((mid,end*(d/2+.412),.038), (length+.424,.147,.236), chalk)
     link((0,-d/2-.488,h+peak+.25),(0,d/2+.488,h+peak+.25), .134, brick, n=10)
@@ -241,15 +352,29 @@ def cottage(keeper=False):
         panel((0,end*(d/2+.501),h+peak+.036),.134,.048,brick,10)
     with at((0,-d/2,0)):
         box((0,-.09,h-.039), (w,.147,.185), oak)
-        port((0,-.044,h+.531), .293, teal)
+        with at((0,-.053,h+.522),scale=.542):
+            sash((0,0,0),1.13,.951)
         door((-.82,0,0))
         window((.94,0,1.501), True, True)
         with at((-.845,-.24,2.396), (.27,0,0)):
             box((0,0,0), (1.88,.799,.123), brick)
             for i in range(8):
-                box((-.818+.233*i,0,.071), (.22,.802,.065), red if i%2 else scarlet)
+                box((-.818+.233*i,0,.071), (.228,.802,.062), red if i%2 else brick)
+        for x in (-1.468,-.187):
+            link((x,-.079,1.852),(x,-.556,2.278),.073,oak,.065)
     for side in (-1,1):
         if side==1 or not keeper:
+            eave=side*(s+.358)
+            link((eave,-d/2-.407,2.625),(eave,d/2+.418,2.625),.068,steel,n=10)
+            tubing([(eave,-d/2+.174,2.608),(eave,-d/2+.174,2.457),
+                    (side*(s+.115),-d/2+.174,2.194),
+                    (side*(s+.115),-d/2+.174,.245),(side*(s+.274),-d/2+.174,.071)],
+                   .052,zinc,9)
+            for z in (1.964,.568):
+                box((side*(s+.129),-d/2+.174,z),(.168,.157,.058),darksteel)
+            for k in range(7):
+                y=(k-3)*d/6
+                link((side*(s-.064),y,2.728),(eave,y,2.589),.077,oak,.111)
             with at((side*s,0,1.52), (0,0,side*pi/2)):
                 window((0,0,0), True, side==1)
     with at((0,d/2,1.49), (0,0,pi)):
@@ -259,15 +384,24 @@ def cottage(keeper=False):
         box((1.24,d*.235,h+1.454+i*.231), (.68,.753,.046), red)
     box((1.24,d*.235,h+2.301), (.81,.86,.221), cream, .054)
     box((1.24,d*.235,h+2.411), (.51,.655,.043), walnut)
+    for x in (1.087,1.397):
+        with at((x,d*.235,h+2.411)):
+            lathe([(0,.127),(.204,.12),(.31,.112),(.364,.146),
+                   (.401,.141),(.402,.094),(.313,.093)],
+                  ['964E37','884134','A46244','B46647','92432E',cavity],10)
+    for j in range(5):
+        box((1.011+.129*(j%3),d*.235-.383,h+1.549+j*.165),
+            (.024,.011,.128),'956049')
 
 
 def railing(r, z, count, height=.78):
     for az in radial(count):
         with at((0,0,z), az):
-            cyl((0,-r,height/2), .045, height, iron, 7)
-            cyl((0,-r,height), .065, .094, gold, 7)
-            for h in (.34*height, height-.059):
-                link((0,-r,h), (r*sin(tau/count),-r*cos(tau/count),h), .032, iron, n=5)
+            cyl((0,-r,height/2), .028, height, iron, 7)
+            cyl((0,-r,.041), .059, .093, steel, 7)
+            for h in (.3*height,.605*height, height-.026):
+                link((0,-r,h), (r*sin(tau/count),-r*cos(tau/count),h),
+                     .023 if h>.79 else .015,iron,n=5)
 
 
 def lighthouse():
@@ -278,15 +412,20 @@ def lighthouse():
         lathe([(0,2.59),(.38,2.575),(.54,2.445),(.61,2.434),(2.816,2.128),
                (5.065,1.948),(7.591,1.745),(9.743,1.582),(10.042,1.608)],
               [stone,blue,cream,cream,red,chalk,red,brick], 32)
+        tower_stucco()
+        with at(rot=(0,0,-.897)):
+            ladder(.32,10.861,2.597,1.946)
+        with at(rot=(0,0,1.923)):
+            link((0,-2.477,.311),(0,-1.622,10.174),.05,steel)
+            for j in range(8):
+                cyl((0,-2.435+.105*j,.846+j*1.2),.069,.097,zinc,8)
         for z, radius, paint in ((.633,2.445,cream),(2.76,2.143,chalk),
                                  (5.07,1.95,brick),(7.61,1.75,cream)):
             cyl((0,0,z), radius+.026, .078, paint, 32)
         for z, y, angle in ((1.54,2.326,0), (3.84,2.05,-.452),
                             (6.36,1.859,.133), (8.684,1.667,-.341)):
-            with at(rot=(0,0,angle)):
-                port((0,-y,z), .388, cream)
-            with at(rot=(0,0,angle+pi)):
-                port((0,-y,z), .306, cream)
+            for a in (angle,angle+pi):
+                lantern_window((0,-y,z),a,.081)
         with at(rot=(0,0,-1.38)):
             door((0,-2.416,0))
         for az in radial(16,pi/16):
@@ -295,19 +434,22 @@ def lighthouse():
                 box((0,-1.854,10.02), (.157,.761,.194), brick)
         lathe([(9.806,1.599),(10.115,1.894),(10.263,2.25),(10.355,2.424),
                (10.519,2.424),(10.593,2.368)], [brick,cream,iron,iron,blue], 32)
-        railing(2.294,10.59,22,.857)
+        railing(2.294,10.59,22,1.076)
         lathe([(10.572,1.456),(11.094,1.448),(11.183,1.575),(11.318,1.575),
                (11.431,1.391)], [chalk,blue,iron,brass], 24)
         # Five concentric lens belts catch alternating highlights.
         cyl((0,0,12.15), 1.087, 1.588, "FFBF40", 24)
-        for i in range(5):
-            with at((0,0,11.44+i*.29)):
-                lathe([(0,1.093),(.11,1.192),(.191,1.196),(.293,1.096)],
-                      [gold,light,sun], 24)
+        for i in range(11):
+            with at((0,0,11.44+i*.132)):
+                lathe([(0,1.093),(.051,1.18),(.081,1.19),(.131,1.096)],
+                      ['EFAA3C',light,'FFDB83'],24,False)
+        for z in (11.503,12.148,12.789):
+            ring((0,0,z),1.344,.019,darksteel,24,5)
         for az in radial(12,pi/12):
             with at(rot=az):
-                cyl((0,-1.343,12.15), .064, 1.611, iron, 6)
-                cyl((0,-1.344,11.495), .096, .213, brass, 6)
+                cyl((0,-1.343,12.15), .043, 1.611, iron, 8)
+                cyl((0,-1.344,11.495), .077, .213, steel, 8)
+                link((0,-1.343,11.451),(.664,-1.146,12.855),.014,darksteel,n=5)
         lathe([(12.87,1.466),(12.988,1.705),(13.14,1.773),(13.256,1.735),
                (13.334,1.449),(13.64,1.209),(13.981,.727),(14.132,.23)],
               [iron,oxblood,red,scarlet,brick,red,scarlet], 24)
@@ -342,15 +484,27 @@ def mill():
                 link((0,-(r-.212),z+dz), (.707*r,-.707*r,z), .074, oak, .111)
     for az in radial(4):
         with at(rot=az):
-            port((0,-1.802,4.112), .451, chalk)
+            with at((0,-1.798,4.112),(-.09,0,0)):
+                sash((0,0,0),.608,.937)
     for side in (-1,1):
         with at((side*1.998,0,1.59), (0,0,side*pi/2), .78):
             window((0,0,0))
-    for i in range(5):
-        with at((0,0,7.128+i*.383)):
-            r = 2.26-.382*i
-            lathe([(0,r),(.09,r),(.457,r-.516)],
-                  [oxblood, (red,brick,red,"D43224",scarlet)[i]], 20)
+    # A lapped slate cap and shingled, limewashed timber infill.
+    for i in range(13):
+        with at((0,0,7.128+i*.156)):
+            r=2.207-.149*i
+            lathe([(0,r),(.034,r),(.216,r-.211)],
+                  [oxblood,(red,brick,red,'D43224',scarlet)[i%5]],24)
+    for az in radial(8):
+        with at(rot=az):
+            for j in range(17):
+                z=3.171+.223*j
+                radius=1.81-.095*(z-3.07)
+                box((0,-radius,z),(radius*.795,.026,.032),
+                    ('C7BAA0','B5AE9C','A89A88')[j%3])
+            for h in (3.055,5.143,7.104):
+                for s in (-1,1):
+                    stud((s*(.705-.038*(h-3)),-(1.925-.093*(h-3)),h),.037)
     lathe([(8.971,.644),(9.371,.215),(9.518,.136),(9.633,.212),
            (9.774,.14),(10.193,.027)], [red,brick,brass,sun,iron], 12)
     panel((0,-1.68,6.75), .565, .472, walnut, 12)
@@ -368,45 +522,71 @@ def rotor():
     for i in range(4):
         with at(rot=(0,i*pi/2,0)):
             box((0,0,2.47), (.168,.184,5.121), oak, .029)
-            link((0,0,1.439), (.992,0,5.034), .078, wood, .094)
+            link((.28,0,1.439), (1.084,0,5.034), .053, wood, .068)
+            link((-.201,-.021,1.392),(-.501,-.021,5.023),.047,oak,.057)
+            link((.104,.047,.799),(.991,.047,5.021),.022,steel,n=5)
+            for j in range(14):
+                t=j/13
+                box((.037+.257*t,-.021,1.418+t*3.59),(.556+1.169*t,.069,.049),wood)
             # Bowed canvas with a narrow crimson tip and exposed timber spars.
             for j in range(9):
                 f = j/9
                 z = 1.43 + 3.555*f
-                w = .15+.821*f
-                if j%2==0:
-                    box((w*.43,-.045,z), (w+.281,.104,.085), wood)
+                w = .281+.81*f
                 with at((0,-.107,z)):
                     def strip(k):
                         v=k*3.555/9
-                        x=w+k*.821/9
+                        x=w+k*.81/9
                         return [(0,0,v), (.5*x,-.106,v), (x,0,v)]
                     a,b=strip(0),strip(1)
-                    col=red if j==7 else (chalk if j%2 else cream)
+                    col=('D1C5A8','C7B993','CCBE9F')[j%3]
                     poly(a+b, [(0,1,4,3),(1,2,5,4),(3,4,1,0),(4,5,2,1)], col)
+                    link(a[0],a[1],.009,'8F8369',n=4)
+                    link(a[1],a[2],.009,'8F8369',n=4)
             box((.411,-.134,5.013), (1.331,.103,.097), pine)
-            box((0,0,.888), (.205,.215,.154), gold)
+            for h in (.566,.843,1.377,2.431,3.812,4.897):
+                box((0,0,h), (.195,.214,.071), darksteel)
             link((0,.06,.75),(0,.06,3.702), .035, brass, n=5)
     panel((0,0,0), .514, .446, iron, 16,.061)
-    panel((0,-.245,0), .36, .164, red, 16,.046)
-    panel((0,-.349,0), .219, .163, gold, 8,.036)
+    panel((0,-.245,0), .36, .164, steel, 16,.046)
+    panel((0,-.349,0), .173, .156, darksteel, 8,.026)
+    for a in radial(8):
+        with at(rot=(0,a[2],0)):
+            stud((0,-.332,.236),.024)
 
 
 def fence():
-    for x in (-1.424,1.424):
-        with at((x,0,0), (0,.017 if x<0 else -.016,0)):
-            box((0,0,.529), (.169,.195,1.11), wood,.021)
-            box((0,0,1.091), (.177,.199,.122), cream,.019)
-            box((0,0,.122), (.187,.211,.264), iron)
-            for z in (.944,.991):
-                cyl((0,0,z),.134,.037,rope,8)
-    for i,z in enumerate((.413,.792)):
-        with at((0,.105,z),(0,.011-i*.022,0)):
-            box((0,0,0), (2.983,.096,.198), (pine,cream)[i],.015)
+    """Salt-grey split rail with a scarf joint, cut post caps and nail plates."""
+    for x in (-1.431,1.431):
+        with at((x,0,0),(0,.014 if x<0 else -.009,0)):
+            loft([rect(.068,.078,-.039),rect(.067,.073,.893),
+                  rect(.068,.076,1.036),rect(.052,.069,1.061)],
+                 ['786349','84745B','AA9273'])
+            box((0,0,.097),(.143,.162,.191),'5E5643')
+            box((0,0,1.056),(.143,.159,.024),'645945')
+            for face in (-1,1):
+                with at(rot=(0,0,pi if face>0 else 0)):
+                    for z in (.387,.784):
+                        box((0,-.079,z),(.101,.011,.133),'59584D')
+                        panel((0,-.095,z),.016,.024,'989183',6)
+                    wear((0,-.078,.556),(.115,.14),'635545',int(x*89))
+    for j,z in enumerate((.387,.784)):
+        with at((0,.089,z),(0,.006-j*.011,0)):
+            box((0,0,0),(2.991,.067,.143),('8D795C','9B8568')[j],.008)
             for side in (-1,1):
-                panel((side*1.319,-.05,0), .03, .032, iron, 6)
-    for side in (-1,1):
-        link((1.365*side,.142,.202),(.672*side,.142,.832), .086, oak,.075)
+                with at(rot=(0,0,pi if side>0 else 0)):
+                    for i in range(5):
+                        x=(i-2)*.537+.088*sin(21*i+5*j)
+                        width=.116+.149*cos(i*8)**2
+                        h=-.036+.015*i
+                        poly([(x-width,-.035,h),(x+.063,-.035,h-.006),
+                              (x+width,-.035,h+.002),(x+.13,-.035,h+.007)],
+                             [(0,1,2,3)],'645441')
+                    for x in (-1.415,1.415):
+                        panel((x,-.036,0),.015,.016,'555547',6)
+            for side in (-1,1):
+                panel((.893*side,-.035,.015),.031,.008,'6B563F',8)
+                panel((.893*side,-.041,.015),.018,.009,'493E33',6)
 
 
 def pennant(length, height, c, wave=.087):
@@ -443,103 +623,377 @@ def flag():
 
 
 def relay():
-    lathe([(0,.581),(.127,.58),(.194,.487),(.249,.468),(.338,.422),
-           (.837,.302),(.983,.376),(1.064,.538),(1.136,.554),(1.199,.495)],
-          [iron,blue,brass,gold,teal,lagoon,brass,iron,gold],16)
-    for angle in radial(8):
-        with at(rot=angle):
-            link((0,-.461,.249),(0,-.316,.906),.048,iron,n=6)
-    # Four vanes and a suspended prismatic core.
-    lathe([(1.184,.182),(1.353,.303),(1.671,.345),(1.974,.304),
-           (2.112,.186)], [gold,sun,light,sun],10)
-    for angle in radial(4,pi/4):
-        with at(rot=angle):
-            cyl((0,-.446,1.677),.041,.996,brass,8)
-            for z in (1.238,2.066):
-                cyl((0,-.446,z),.064,.134,gold,8)
-            link((0,-.536,1.056),(0,-.683,1.633), .064, teal, .082)
-            link((0,-.528,2.181),(0,-.683,1.633), .064, teal, .082)
-            cyl((0,-.68,1.669),.058,.136,gold,6)
-    for z in (1.344,1.966):
-        ring((0,0,z),.428,.016,gold,16,5)
-    lathe([(2.086,.471),(2.131,.562),(2.225,.573),(2.284,.475),(2.43,.286),
-           (2.487,.14),(2.572,.12),(2.701,.04)], [gold,brass,lagoon,teal,blue,gold,sun],16)
-    port((0,-.369,.561),.146,gold,mint)
-
-
-def press():
-    box((0,0,.202), (2.179,1.476,.298),iron,.076)
-    box((0,.045,.708),(2.127,1.37,1.012),teal,.127)
-    box((0,.113,1.169),(2.259,1.267,.251),lagoon,.059)
-    box((0,.242,1.482),(1.815,.915,.549),cream,.135)
-    box((0,.274,1.715),(1.905,1.001,.203),red,.071)
-    for i in range(7):
-        box((-.456+.152*i,.341,1.812), (.071,.536,.037),brick)
-    # Intake hood, recessed drums, lip and high contrast direction marks.
-    box((0,-.634,.88), (1.575,.205,.864),iron,.067)
-    box((0,-.746,.891), (1.39,.048,.656),deep)
-    for i in range(10):
-        box((-.607+.135*i,-.774,.879), (.047,.052,.549),blue)
-    for z in (.677,1.107):
-        link((-.721,-.832,z),(.721,-.832,z), .087,brass,n=10)
-        for i in range(11):
-            x = -.627+i*.124
-            link((x,-.832,z),(x+.06,-.832,z), .104, gold,n=8)
-    with at((0,-.985,.521),(.189,0,0)):
-        box((0,0,0), (1.632,.579,.142),brass,.045)
-        box((0,-.282,.012), (1.622,.091,.136),gold,.031)
-        box((0,-.017,.068),(1.414,.39,.028),oak)
+    # Steel navigation lantern with a bolted cast foot, gasketed access panel,
+    # prismatic glass belts, cast protective cage and a ventilated storm cap.
+    box((0,0,.067),(.937,.937,.134),'777B77',.027)
+    box((0,0,.148),(.82,.82,.058),darksteel,.011)
     for side in (-1,1):
-        with at((side*.774,-.944,.821),(.188,0,side*.073)):
-            box((0,0,0), (.163,.482,.657), gold,.039)
-            box((0,-.223,.008), (.189,.117,.708),sun,.041)
-        for z in (.212,1.083):
-            panel((side*.926,-.679,z),.048,.053,cream,8)
-        box((side*.976,-.554,.737),(.205,.338,.909),lagoon,.061)
-        for z in (.549,.695,.84):
-            box((side*.965,-.731,z),(.134,.057,.065), iron)
-        box((side*.846,-.407,.134),(.377,.727,.246),deep,.062)
-        # Radiator fluting on both end cheeks.
-        with at((side*1.069,0,.709),(0,0,side*pi/2)):
-            box((0,0,0), (.815,.048,.692),iron,.021)
-            for i in range(6):
-                box((-.305+.122*i,-.045,0),(.064,.061,.549),lagoon)
-    box((0,-.303,1.479), (1.379,.281,.492),teal,.072)
-    box((0,-.451,1.484),(1.234,.079,.336),iron,.034)
-    for j in (-1,0,1):
-        with at((.385*j,-.492,1.485),(pi/2,0,0)):
-            loft([[(-.158,.036,z), (0,-.104,z), (.158,.036,z),
-                   (.158,.121,z), (0,-.019,z), (-.158,.121,z)]
-                  for z in (-.007,.015)], sun)
-    # Service side: a brass handwheel on a blue axle.
-    with at((1.152,-.092,.898), (0,0,pi/2)):
-        panel((0,-.041,0),.207,.265,iron,12)
-        panel((0,-.156,0),.136,.147,gold,10)
-        with at((0,-.17,0),(pi/2,0,0)):
-            ring((0,0,0),.426,.063,gold,24,6)
-            for r in radial(6):
-                with at(rot=r):
-                    box((0,.232,0),(.076,.342,.087),brass)
-        panel((0,-.248,0),.085,.055,cream,6)
-        panel((0,-.317,.425),.058,.309,oak,8)
-    with at((-.763,.277,1.829)):
-        cyl((0,0,.047),.135,.095,iron)
-        cyl((0,0,.151),.098,.231,sun,12,.049)
-    with at((.811,.419,1.821)):
-        cyl((0,0,.184),.107,.555,iron)
-        cyl((0,0,.374),.123,.057,gold)
-        cyl((0,0,.456),.144,.085,blue)
-        cyl((0,0,.504),.086,.024,deep)
-    # Curved elbow pipe at the opposite edge.
-    points=[(-1.05,-.289,.467),(-1.218,-.289,.467),(-1.268,-.289,.531),
-            (-1.268,-.289,1.214),(-1.197,-.289,1.32),(-.82,-.289,1.334)]
-    for a,b in zip(points, points[1:]):
-        link(a,b,.079,brass)
-    for z in (.594,1.179):
-        cyl((-1.262,-.289,z),.099,.101,gold,8)
-    box((0,.74,.713),(1.708,.068,.683),lagoon,.031)
-    for i in range(5):
-        box((0,.802,.496+i*.11), (1.379,.085,.058),blue)
+        for end in (-1,1):
+            cyl((side*.339,end*.339,.181),.052,.021,steel,12)
+            cyl((side*.339,end*.339,.208),.031,.044,alloy,6)
+    lathe([(.171,.396),(.207,.411),(.275,.344),(.302,.327),
+           (.554,.313),(.802,.292),(1.021,.277),(1.096,.322),
+           (1.161,.411),(1.219,.426),(1.244,.404)],
+          [darksteel,steel,petrol,oxide,'D9D6C6',oxide,darksteel,steel,rubber,zinc],24)
+    for az in radial(8):
+        with at(rot=az):
+            link((0,-.363,.214),(0,-.307,.401),.03,darksteel,.057)
+            cyl((0,-.382,1.238),.017,.023,alloy,6)
+    box((0,-.307,.635),(.331,.106,.492),under,.023)
+    box((0,-.368,.634),(.291,.049,.438),darksteel,.011)
+    for side in (-1,1):
+        for z in (.468,.795):
+            stud((side*.108,-.399,z),.011)
+    for j in range(5):
+        box((0,-.396,.544+j*.041),(.161,.018,.021),cavity)
+        box((0,-.413,.552+j*.041),(.17,.023,.009),steel)
+    tubing([(.151,-.331,.548),(.246,-.339,.431),(.278,-.344,.254),
+            (.279,-.351,.132)],.021,rubber)
+    # Optical centre remains at 1.68 m for the lens flare and quest marker.
+    cyl((0,0,1.679),.264,.919,'FFAA35',32)
+    for i in range(9):
+        with at((0,0,1.25+.093*i)):
+            lathe([(0,.279),(.032,.316),(.063,.309),(.092,.278)],
+                  ['DD8731',light,'FCBF56'],28)
+    for az in radial(8,pi/8):
+        with at(rot=az):
+            cyl((0,-.379,1.674),.021,.894,darksteel,8)
+            for z in (1.272,2.069):
+                cyl((0,-.379,z),.033,.073,zinc,8)
+    for z in (1.377,1.696,2.004):
+        ring((0,0,z),.38,.013,darksteel,24,5)
+    lathe([(2.096,.394),(2.132,.422),(2.179,.446),(2.241,.419),
+           (2.331,.295),(2.364,.211),(2.467,.196),(2.491,.251),
+           (2.568,.144),(2.586,.088)],
+          [steel,darksteel,oxide,signal,oxide,darksteel,steel,oxide,rust],24)
+    for i in range(12):
+        with at(rot=(0,0,i*pi/6)):
+            box((0,-.203,2.413),(.061,.016,.065),cavity)
+    cyl((0,0,2.594),.062,.036,steel,12)
+    cyl((0,0,2.634),.028,.067,alloy,6)
+
+
+# The press, signal lantern and motor housings share the mower's enamel palette.
+petrol = '085258'
+machine = '117B79'
+raised = '229894'
+under = '073C42'
+safety = 'F7AC22'
+warning = 'D66517'
+rubber = '182128'
+tread = '263137'
+zinc = '819096'
+alloy = 'B0BDBA'
+steel = '586871'
+darksteel = '33434D'
+cavity = '0C161B'
+rust = '9E5135'
+oxide = 'B32D23'
+signal = 'D7442C'
+
+
+def stud(p,r=.015,c=alloy):
+    """Front-facing plated hex with a dark sealing washer."""
+    with at(p,(pi/2,0,0)):
+        cyl((0,0,.003),r*1.4,.008,darksteel,8)
+        cyl((0,0,.011),r,.013,c,6)
+
+
+def tubing(points,r,c,n=7):
+    rings=[]
+    pts=[Vector(p) for p in points]
+    for i,p in enumerate(pts):
+        d=Vector()
+        if i:
+            d+=(p-pts[i-1]).normalized()
+        if i<len(pts)-1:
+            d+=(pts[i+1]-p).normalized()
+        d.normalize()
+        if i==0:
+            u=d.orthogonal()
+        v=d.cross(u).normalized()
+        u=v.cross(d).normalized()
+        rings.append([tuple(p+r*(cos(tau*j/n)*u+sin(tau*j/n)*v)) for j in range(n)])
+    loft(rings,c)
+
+
+def wear(p,size,c,seed=1):
+    """Small loss of paint on a forward-facing edge, never a tiled decal."""
+    from random import Random
+    rng=Random(seed)
+    l,h=size
+    for i in range(6):
+        x,y,z=p
+        x+=rng.uniform(-.43,.43)*l
+        z+=rng.uniform(-.21,.21)*h
+        w=l*rng.uniform(.009,.118)
+        d=h*rng.uniform(.041,.332)
+        poly([(x-w,y,z),(x-.2*w,y,z-.63*d),(x+w,y,z-.18*d),
+              (x+.24*w,y,z+.38*d),(x-.46*w,y,z+d)],
+             [(0,1,2,3,4)],c)
+
+
+def hazard(p,w,h,n=6):
+    with at(p):
+        box((0,0,0),(w,.013,h),rubber)
+        dx=w/(n+.54)
+        for i in range(n):
+            x=-w*.5+(i+.12)*dx
+            poly([(x,-.008,-.44*h),(x+.52*dx,-.008,-.44*h),
+                  (x+.97*dx,-.008,.44*h),(x+.45*dx,-.008,.44*h)],
+                 [(0,1,2,3)],safety)
+
+
+def press_wheel():
+    # The running gear has the same flanged hub and block pattern as the mower.
+    with at(rot=(pi/2,0,0)):
+        lathe([(-.098,.195),(-.103,.227),(-.092,.274),(-.069,.298),
+               (.066,.298),(.09,.276),(.104,.233),(.101,.186)],
+              [rubber,rubber,tread,rubber,tread,rubber,rubber],32)
+        for i in range(26):
+            for s in (-1,1):
+                a=tau*(i+.18*s)/26
+                with at((.296*sin(a),-.296*cos(a),s*.041),(0,s*.338,a)):
+                    box((0,0,0),(.044,.03,.077),tread)
+        lathe([(.069,.186),(.099,.189),(.113,.181),(.112,.156),(.093,.139),
+               (.091,.076),(.123,.068),(.137,.054)],
+              [under,steel,alloy,zinc,steel,petrol,raised],24)
+        ring((0,0,.102),.215,.004,darksteel,26,4)
+        for az in radial(6):
+            with at(rot=az):
+                cyl((0,.128,.094),.021,.014,cavity,10)
+                cyl((0,.083,.106),.014,.024,alloy,6)
+        cyl((0,0,.146),.047,.028,safety,12,.005)
+
+
+def press_trailer():
+    # Welded chassis, fixed through axle, folded fenders and adjustable feet.
+    link((-1.093,.327,.311),(1.093,.327,.311),.059,darksteel,n=12)
+    for s in (-1,1):
+        x=s*.779
+        box((x,-.003,.362),(.137,1.543,.142),rubber,.009)
+        box((x,-.753,.363),(.154,.092,.158),darksteel,.007)
+        with at((s*1.02,.327,.311),(0,0,s*pi/2)):
+            press_wheel()
+            # Brake-formed mudguard tracks the upper half of the wheel.
+            profile=[(-.411,.128),(-.373,.221),(-.222,.372),(.228,.372),
+                     (.359,.262),(.409,.126)]
+            for i,(a,b) in enumerate(zip(profile,profile[1:])):
+                link((a[0],0,a[1]),(b[0],0,b[1]),.014,petrol,n=6)
+                # Top plate closes the transverse span of the folded metal.
+                poly([(a[0],-.149,a[1]),(b[0],-.149,b[1]),
+                      (b[0],.13,b[1]),(a[0],.13,a[1])],[(0,1,2,3)],machine)
+                link((a[0],-.142,a[1]),(b[0],-.142,b[1]),.019,under,.034)
+            box((0,-.142,.355),(.438,.029,.057),petrol)
+            hazard((0,-.164,.356),.396,.037,7)
+            for sign in (-1,1):
+                link((sign*.161,.046,.086),(sign*.247,.047,.351),.037,steel,.054)
+        with at((s*.935,-.558,0)):
+            box((0,0,.025),(.248,.245,.05),rubber,.014)
+            box((0,0,.066),(.201,.19,.041),zinc,.008)
+            cyl((0,0,.155),.048,.181,alloy,12)
+            cyl((0,0,.264),.071,.167,darksteel,12)
+            cyl((0,0,.216),.074,.041,safety,12)
+            box((0,0,.355),(.187,.163,.112),steel,.012)
+            stud((0,-.085,.338),.022)
+            box((-.089*s,.002,.345),(.234,.109,.093),darksteel)
+        for y in (.319,-.617):
+            box((x,y,.433),(.186,.195,.063),zinc,.007)
+        link((s*.799,-.689,.263),(s*.69,-1.186,.535),.039,steel,.056)
+        link((s*.767,-.741,.328),(s*.775,-.887,.551),.048,darksteel,.037)
+    for y in (-.669,.214,.698):
+        box((0,y,.316),(1.658,.133,.152),darksteel,.009)
+    box((0,-.778,.399),(1.627,.046,.079),petrol)
+
+
+def feed_box(assembled):
+    # The two separately powered rollers span the 1.44 m throat. This
+    # subassembly is only used for Blender fit checks. The player loads the
+    # rotating mesh from implements.bytes with both bearing pivots unchanged.
+    if assembled:
+        for z in (.677,1.107):
+            link((-.752,-.832,z),(.752,-.832,z),.084,rubber,n=20)
+            for j in range(-6,7):
+                x=.108*j
+                link((x-.039,-.832,z),(x+.039,-.832,z),.093,'AE592D',n=16)
+            for az in range(8):
+                with at((0,-.832,z),(az*pi/4,0,0)):
+                    box((0,0,.092),(1.37,.034,.014),safety if az%2 else brass)
+    box((0,-.658,.895),(1.497,.018,.739),cavity)
+    for i in range(18):
+        x=(i-8.5)*.077
+        box((x,-.681,.876),(.022,.037,.609),'14272A')
+    # A continuous black intake apron, folded ribs and replaceable scuff plate.
+    with at((0,-1.017,.557),(-.071,0,0)):
+        box((0,0,-.038),(1.655,.532,.096),under,.012)
+        box((0,-.021,.01),(1.489,.488,.031),steel,.012)
+        box((0,-.029,.031),(1.422,.426,.021),rubber,.009)
+        for j in range(7):
+            box((0,-.221+j*.062,.046),(1.387,.026,.014),darksteel,.005)
+        box((0,-.281,-.016),(1.711,.079,.098),safety,.014)
+        box((0,-.307,.024),(1.618,.055,.024),alloy,.005)
+        hazard((0,-.325,-.019),1.366,.052,19)
+        for s in (-1,1):
+            stud((s*.771,-.322,-.021),.018)
+            wear((s*.745,-.323,.005),(.141,.024),steel,s)
+    # Folded side sheets, angled lower supports and bolted pillow blocks.
+    for s in (-1,1):
+        with at((s*.728,0,0),(0,0,s*pi/2)):
+            side=[(-1.29,.538),(-.612,.454),(-.602,1.283),(-.962,1.243),
+                  (-1.286,.823)]
+            with at(rot=(pi/2,0,0)):
+                if s<0:
+                    side=[(-x,z) for x,z in side[::-1]]
+                loft([[(u,z,d) for u,z in side] for d in (0,.062)],machine)
+            link((-1.288*s,-.037,.821),(-.962*s,-.037,1.244),.041,safety,.058)
+            for z in (.677,1.107):
+                panel((-.832*s,-.079,z),.129,.057,darksteel,16)
+                panel((-.832*s,-.118,z),.097,.063,zinc,16)
+                panel((-.832*s,-.159,z),.066,.071,rubber,14)
+                panel((-.832*s,-.196,z),.041,.025,alloy,6)
+                for a in radial(4,pi/4):
+                    with at((-.832*s,-.113,z),(0,a[2],0)):
+                        stud((0,0,.108),.012)
+        box((s*.768,-1.273,.668),(.091,.051,.301),safety,.014)
+        for z in (.603,.765):
+            stud((s*.768,-1.302,z),.013)
+        box((s*.917,-.674,.866),(.204,.223,.823),petrol,.033)
+        for z in (.517,1.199):
+            stud((s*.917,-.791,z),.019)
+        # Recessed red latches at both sides of the removable guard.
+        box((s*.969,-.784,.853),(.089,.061,.298),darksteel,.012)
+        box((s*.968,-.817,.885),(.067,.057,.198),signal,.017)
+        panel((s*.968,-.852,.812),.019,.021,alloy,8)
+    # Removable shroud, anti-kickback fingers and folds across the intake.
+    box((0,-.708,1.301),(1.68,.551,.178),under,.032)
+    with at((0,-.672,1.438),(.192,0,0)):
+        box((0,0,0),(1.721,.714,.135),machine,.028)
+        for x in (-.697,-.521,-.345,.345,.521,.697):
+            box((x,0,.061),(.048,.538,.042),raised,.016)
+    box((0,-.995,1.298),(1.749,.077,.168),petrol,.018)
+    box((0,-1.041,1.288),(1.708,.047,.081),safety,.008)
+    for s in (-1,1):
+        hazard((s*.548,-1.069,1.287),.513,.061,8)
+        stud((s*.824,-1.041,1.339),.014)
+        wear((s*.519,-1.037,1.354),(.483,.031),zinc,1+s)
+    box((0,-1.053,1.315),(.443,.035,.13),rubber,.01)
+    for x in (-.132,0,.132):
+        with at((x,-1.081,1.316),(pi/2,0,0)):
+            loft([[(-.051,0,z),(0,-.039,z),(.051,0,z),(.051,.034,z),
+                   (0,-.005,z),(-.051,.034,z)] for z in (-.003,.004)],safety)
+    # Red shutdown bar runs just above the lip.
+    tubing([(-.806,-1.144,.686),(-.867,-1.144,.686),(-.867,-1.312,.545),
+            (-.831,-1.352,.505),(.831,-1.352,.505),(.867,-1.312,.545),
+            (.867,-1.144,.686),(.806,-1.144,.686)],.022,signal,10)
+
+
+def extractor():
+    # Centrifugal blower and guard repeat the motor's finned casting and grille.
+    lathe([(0,.302),(.048,.336),(.083,.336),(.097,.307),
+           (.261,.306),(.286,.353),(.324,.348),(.346,.317),
+           (.343,.284),(.313,.278)], [darksteel,under,zinc,steel,
+           petrol,warning,safety,'FFCD53',rubber],32)
+    cyl((0,0,.318),.294,.017,cavity,28)
+    for i in range(4):
+        cyl((0,0,.109+.036*i),.331,.018,alloy,28,.004)
+    for angle in radial(12):
+        with at(rot=angle):
+            link((0,.056,.337),(-.108,.227,.337),.045,warning,.022)
+            tubing([(0,.303,.347),(0,.259,.386),(.036,.067,.409)],.009,rubber,6)
+            cyl((0,.329,.351),.012,.023,zinc,6)
+    for j in range(4):
+        ring((0,0,.403-j*.008),.104+j*.051,.007,darksteel,26,5)
+    cyl((0,0,.404),.081,.028,rubber,16)
+    cyl((0,0,.424),.053,.031,safety,14)
+    cyl((0,0,.444),.027,.011,zinc,6)
+
+
+def press(assembled=True):
+    """Roadside fibre press on a towable, jacked-up steel chassis."""
+    press_trailer()
+    box((0,.069,.49),(1.784,1.401,.136),petrol,.026)
+    box((0,.043,.922),(1.787,1.36,.819),under,.036)
+    box((0,.048,1.353),(1.855,1.376,.106),machine,.025)
+    feed_box(assembled)
+    for s in (-1,1):
+        # Inspection doors with pressed-in louvers, handle, lift-off hinges
+        # and separate hydraulic lines routed to the roller bearings.
+        with at((s*.889,.048,.948),(0,0,s*pi/2)):
+            box((0,-.007,0),(1.134,.054,.639),cavity,.024)
+            box((0,-.042,0),(1.082,.064,.598),machine,.021)
+            box((0,-.079,.056),(.799,.022,.368),petrol,.008)
+            for j in range(8):
+                z=-.089+j*.041
+                box((0,-.093,z),(.757,.024,.024),cavity)
+                with at((0,-.108,z+.012),(.34,0,0)):
+                    box((0,0,0),(.744,.043,.011),raised)
+            for u in (-.477,.477):
+                for z in (-.22,.223):
+                    stud((u,-.089,z),.016)
+                box((u,-.086,.025),(.079,.062,.192),zinc,.009)
+                cyl((u,-.128,.021),.019,.193,steel,8)
+            tubing([(-.167,-.082,-.21),(-.167,-.15,-.21),(-.141,-.164,-.21),
+                    (.141,-.164,-.21),(.167,-.15,-.21),(.167,-.082,-.21)],.016,rubber)
+            for z in (.283,-.285):
+                wear((0,-.076,z),(.981,.022),steel,round(100*z))
+        for j in range(2):
+            z=1.102-.411*j
+            tubing([(s*.919,-.812,z),(s*1.021,-.812,z),
+                    (s*1.081,-.773,z+.053),(s*1.082,-.654,z+.137),
+                    (s*1.063,-.46,1.194+j*.067),(s*.941,-.457,1.265)],.022,rubber,8)
+            link((s*1.026,-.814,z),(s*.961,-.814,z),.029,zinc,n=8)
+    # Power lid, blower, oil filter and fuel cap.
+    box((0,.131,1.463),(1.604,1.034,.227),rubber,.039)
+    box((0,.123,1.572),(1.651,1.062,.141),petrol,.034)
+    with at((-.261,.031,1.609)):
+        extractor()
+    for y in (-.284,.527):
+        box((.467,y,1.649),(.556,.051,.041),steel,.007)
+        for x in (.243,.699):
+            cyl((x,y,1.683),.016,.027,alloy,6)
+    box((.474,.129,1.709),(.518,.718,.204),machine,.047)
+    box((.457,.068,1.809),(.39,.414,.028),rubber,.009)
+    for j in range(8):
+        box((.46,-.102+j*.048,1.838),(.339,.021,.028),zinc,.005)
+    cyl((.481,.38,1.828),.078,.055,safety,16,.012)
+    box((.483,.376,1.847),(.041,.158,.037),warning,.013)
+    # Amber stack light and emergency stop pod are visible from the field.
+    with at((-.793,-.418,1.466)):
+        lathe([(0,.086),(.07,.086),(.103,.037),(.431,.036),
+               (.462,.086),(.513,.084),(.652,.08),(.673,.067)],
+              [rubber,steel,zinc,darksteel,rubber,'FF8418','FFCB3F'],14)
+        for i in range(4):
+            cyl((0,0,.535+i*.032),.083,.008,safety,14)
+    with at((.941,-.505,1.457),(.179,0,.089)):
+        box((0,0,0),(.317,.309,.426),rubber,.026)
+        box((0,-.156,.028),(.277,.027,.315),steel,.009)
+        panel((0,-.185,.045),.086,.035,safety,16)
+        panel((0,-.22,.045),.041,.071,rubber,12)
+        panel((0,-.258,.045),.064,.04,signal,16,.007)
+        for i in range(3):
+            box((-.057+.057*i,-.184,-.077),(.039,.021,.021),
+                ('58E1C6',safety,rubber)[i])
+    # Compression outlet. A short chute projects beyond the rear casing,
+    # leaving a clear, dark rectangular opening in the back.
+    box((0,.751,.909),(1.46,.126,.694),petrol,.019)
+    box((0,.829,.901),(1.149,.043,.486),cavity)
+    for j in range(12):
+        x=(j-5.5)*.089
+        box((x,.851,1.074),(.086,.032,.138+.019*cos(j)),rubber)
+    for s in (-1,1):
+        with at((s*.597,.989,.769),(-.176,0,s*-.021)):
+            box((0,0,0),(.046,.471,.299),zinc,.012)
+        for z in (.622,1.181):
+            with at((s*.649,.829,z),(0,0,pi)):
+                stud((0,0,0),.021)
+        link((s*.472,.653,.351),(s*.505,1.174,.583),.028,darksteel,.039)
+    with at((0,.994,.616),(-.182,0,0)):
+        box((0,0,0),(1.219,.504,.065),steel,.011)
+        for j in range(10):
+            box(((j-4.5)*.115,0,.04),(.019,.462,.018),alloy)
+    box((0,.832,1.201),(1.219,.141,.103),machine,.012)
+    with at((0,.917,1.193),(0,0,pi)):
+        hazard((0,0,0),1.068,.064,14)
 
 
 def boat():
@@ -610,6 +1064,7 @@ def make_mesh(name, build):
     faces.clear()
     colors.clear()
     build()
+    coast_finish(name)
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(vertices, [], faces)
     mesh.update()
@@ -629,6 +1084,6 @@ if __name__ == '__main__':
     import pack
     for build in models:
         pack.begin()
-        make_mesh(build.__name__, build)
+        make_mesh(build.__name__, (lambda: press(False)) if build==press else build)
         pack.capture(build.__name__)
     pack.save("island")

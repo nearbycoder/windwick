@@ -33,6 +33,69 @@ static class Check
         }
         throw new Exception($"Stranded from {g.Port} to {destination}: {g.Afloat} {g.X},{g.Z} Boat {g.BoatX},{g.BoatZ} course {g.Course}");
     }
+    static void DeckTests()
+    {
+        foreach(int heading in new[]{0,36,90,155,180,270,307})
+        {
+            var g=new Voyage();
+            for(int i=0;i<130;i++) g.Step(new Controls { Z=1 });
+            double a=heading*Math.PI/180, dx=Math.Sin(a),dz=Math.Cos(a);
+            g.Step(new Controls { Heading=heading, Trim=true });
+            int count=0;
+            for(int i=0;i<g.Cells;i++)
+            {
+                double x=g.BedX(i)-g.X,z=g.BedZ(i)-g.Z;
+                bool inside=Math.Abs(x*dz-z*dx)<=g.Radius &&
+                    Math.Abs(x*dx+z*dz-Voyage.DeckCenter)<=Voyage.DeckDepth;
+                if(inside) count++;
+                Assert((g.State(i)==Bed.Loose)==inside,"Deck footprint at "+heading);
+            }
+            Assert(g.Loose==count && count>0 && g.Bag==0,"Clippings left on turf");
+            for(int i=0;i<30;i++) g.Step(new Controls{Heading=heading,Trim=true});
+            Assert(g.Cut==count,"Double mow");
+            for(int i=0;i<30;i++) g.Step(new Controls{Heading=heading,Pull=true});
+            Assert(g.Loose==0 && g.Bag==count && g.Cash==0,"Brush pickup");
+        }
+        Console.WriteLine("Seven deck headings and separate pickup passed.");
+    }
+    static void BaggerTests()
+    {
+        var g=new Voyage();
+        var pilot=new Pilot();
+        g.ToggleBagger();
+        Assert(!g.AutoBag && !g.FitBagger(),"Free linkage");
+        for(int island=0;island<3;island++)
+        {
+            if(island>0) Cross(ref g,island);
+            for(int t=0;!g.Lit && t<90000;t++)
+            {
+                while(g.Shortfall>=0 && g.Buy((Module)g.Shortfall)) {}
+                g.Step(pilot.Drive(g));
+            }
+            Assert(g.Lit && g.Bagger==0,"No automatic purchase");
+            if(island<2) Assert(!g.FitBagger(),"Linkage locked");
+        }
+        int cash=g.Cash;
+        Assert(g.FitBagger() && g.AutoBag && cash-g.Cash==Voyage.LinkCost,"Link cost");
+        Assert(!g.FitBagger() && g.Cash==cash-Voyage.LinkCost,"Compactor locked");
+        Cross(ref g,3);
+        // Isolate the clutch from the courier with a saved paired trial.
+        var manual=Voyage.Load(g.Save());
+        manual.ToggleBagger();
+        manual=Voyage.Load(manual.Save());
+        Assert(!manual.AutoBag && g.AutoBag,"Link switch saved");
+        int brush=0,plain=0;
+        g.Changed=(i,b,h)=>{ if(b==Bed.Packed && h==Handler.Mower) brush++; };
+        manual.Changed=(i,b,h)=>{ if(b==Bed.Packed && h==Handler.Mower) plain++; };
+        for(int i=0;i<215;i++)
+        {
+            var c=new Controls{Z=1,Trim=true};
+            g.Step(c); manual.Step(c);
+        }
+        Assert(brush>0 && plain==0 && g.Cut==manual.Cut,"Single button bagging");
+        Audit(g); Audit(manual);
+        Console.WriteLine("Optional bagger, payment, save and one-button pickup passed.");
+    }
     static void GateTests()
     {
         var g=new Voyage();
@@ -83,7 +146,9 @@ static class Check
         for(int i=0;i<1000;i++) empty.Step(new Controls {X=-1,Z=0,Run=true,Interact=true});
         Assert(!empty.Lit && empty.Cash==0,"Empty sales");
         Audit(empty);
+        DeckTests();
         GateTests();
+        BaggerTests();
         for(int run=0;run<3;run++)
         {
             Voyage g=new Voyage();
@@ -127,14 +192,21 @@ static class Check
                 if(g.Won) {
                     Console.WriteLine($"Full chart save {g.Save().Length:N0} characters");
                     Assert(g.Save().Length<470000,"Save budget");
-                    Assert(g.NewSeason(),"Season");
+                    if(run<2)
+                    {
+                        int cap=g.Capacity, cash=g.Cash;
+                        Assert(g.Bagger==2 && g.AutoBag && !g.FitBagger() && g.Cash==cash,"Add-ons and repeat purchase");
+                        Assert(g.Buy(Module.Satchel) && g.Capacity==cap+120,"Compactor bonus");
+                        Assert(g.Refund(Module.Satchel) && g.Capacity==cap && g.Cash==cash,"Compactor refund");
+                    }
+                    Assert(g.NewSeason() && (run==2 || g.AutoBag),"Season");
                 }
                 else Cross(ref g,stage+1);
             }
             Assert(g.Season==1 && g.Port==0 && !g.Won && g.Ranks>100, "New season");
             Assert(g.Time>=7200 && (run!=0 || g.Time>=10800 && g.Time<13500),"Pacing");
             Audit(g);
-            Console.WriteLine($"ROUTE {run}: {g.Time:F1}s, {TimeSpan.FromSeconds(g.Time)}, {g.Ranks} purchases");
+            Console.WriteLine($"ROUTE {run}: {g.Time:F1}s, {TimeSpan.FromSeconds(g.Time)}, {g.Ranks} ranks, {g.Bagger} add-ons");
         }
         Console.WriteLine("Passed.");
     }

@@ -1,5 +1,5 @@
 Shader "Windwick/Coast" {
- Properties { _Color ("Tint",Color)=(1,1,1,1) _Tool ("Enamel",Float)=0 }
+ Properties { _Color ("Tint",Color)=(1,1,1,1) _Tool ("Enamel",Float)=0 _Lawn ("Turf",Float)=0 }
  SubShader {
   Tags {"RenderType"="Opaque"}
   Cull Off
@@ -13,13 +13,14 @@ Shader "Windwick/Coast" {
    #pragma multi_compile_instancing
    #include "UnityCG.cginc"
    float _Overview, _Atlas;
-   sampler2D _Harvest;
+   sampler2D _Harvest, _Fields;
    float4 _MeadowSize;
    #include "AutoLight.cginc"
    struct Input {float4 vertex:POSITION; float3 normal:NORMAL; fixed4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID};
-   struct Out {float4 pos:SV_POSITION; float3 world:TEXCOORD0; half3 n:TEXCOORD1; fixed3 rgb:COLOR; SHADOW_COORDS(2)};
+   struct Out {float4 pos:SV_POSITION; float3 world:TEXCOORD0; half3 n:TEXCOORD1; fixed3 rgb:COLOR; float3 local:TEXCOORD3; SHADOW_COORDS(2)};
    half4 _Color;
-   half _Tool;
+   half _Tool, _Lawn;
+   float4 _Drive,_Mower;
    float4 _Sun;
    float4 _Haze;
    Out vert(Input v) {
@@ -28,32 +29,83 @@ Shader "Windwick/Coast" {
     o.pos=UnityObjectToClipPos(v.vertex);
     o.world=mul(unity_ObjectToWorld,v.vertex).xyz;
     o.n=UnityObjectToWorldNormal(v.normal);
+    o.local=v.vertex.xyz;
     o.rgb=v.color.rgb*_Color.rgb;
     TRANSFER_SHADOW(o)
     return o;
+   }
+   float grain(float2 p) {
+    float3 w=frac(float3(p.xyx)*float3(.101,.117,.107));
+    w+=dot(w,w.yzx+33.33);
+    return frac((w.x+w.y)*w.z);
    }
    half4 frag(Out i, fixed facing:VFACE):SV_Target {
     half3 n=normalize(i.n)*(facing>0 ? 1 : -1);
     float3 ray=_WorldSpaceCameraPos.xyz-i.world;
     float dist=length(ray);
     half3 v=normalize(ray);
-    half shadow=lerp(SHADOW_ATTENUATION(i),1,_Tool);
+    half shadow=lerp(SHADOW_ATTENUATION(i),1,_Tool*.24);
     half lit=saturate(dot(n,_Sun.xyz)*.75+.32)*shadow;
     half sky=saturate(n.y*.46+.52);
-    half3 ambient=lerp(half3(.56,.46,.49),half3(.73,.84,.93),sky);
-    half3 rgb=i.rgb*(ambient + half3(.46,.35,.205)*lit);
+    half3 ambient=lerp(half3(.43,.395,.42),half3(.68,.77,.85),sky);
+    half3 rgb=i.rgb*(ambient + half3(.51,.41,.275)*lit);
     half3 h=normalize(v+_Sun.xyz);
-    half spec=pow(saturate(dot(n,h)),36.0);
+    half spec=pow(saturate(dot(n,h)),lerp(28.0,58.0,_Tool));
     half edge=pow(1-saturate(dot(n,v)),3.0);
-    rgb+=half3(1,.88,.64)*lit*spec*(.07+_Tool*.38)+half3(.3,.48,.52)*edge*sky*(.12+_Tool*.25);
-    if(_Overview>.5 && _Atlas<.5 && abs(i.world.y)<.012) {
-        float2 bed=i.world.xz/_MeadowSize.xy+float2(.5,0);
-        if(all(bed>=0) && all(bed<=1)) {
-            float state=tex2Dlod(_Harvest,float4(bed,0,0)).r;
-            half stripe=.025*sin(i.world.z*3.65);
-            if(state>.75) rgb=half3(.18,.46,.32)+stripe;
-            else if(state>.25) rgb=half3(.92,.82,.46);
+    rgb+=half3(1,.88,.64)*lit*spec*(.09+_Tool*.41)+half3(.3,.48,.52)*edge*sky*(.09+_Tool*.18);
+    // Object-space variation stays fixed to moving parts, hulls and buildings.
+    float2 plane=i.local.xz+i.local.y*float2(.47,.76);
+    half4 patina=tex2D(_Fields,plane*.336);
+    float fade=1-smoothstep(12,55,dist);
+    rgb*=1+dot(patina-.5,half4(.09,.089,.052,.17))*fade*(1-.67*_Tool);
+    if(_Tool<.5) {
+        float luma=dot(rgb,half3(.26,.60,.14));
+        rgb=lerp(rgb,luma.xxx,.128);
+        if(_Lawn<.5) rgb*=lerp(.78,1,smoothstep(.0,.39,i.world.y));
+    }
+    if(_Lawn>.5 && abs(i.world.y)<.012) {
+        float2 q=i.world.xz;
+        float4 dirt=tex2D(_Fields,q*.118);
+        float2 bed=(q+.084*(dirt.ga-.5))/_MeadowSize.xy+float2(.5,0);
+        float4 cover=tex2Dlod(_Harvest,float4(saturate(bed),0,0));
+        half planted=cover.b*step(0,min(bed.x,bed.y))*step(max(bed.x,bed.y),1);
+        half cut=smoothstep(.17,.50,cover.r);
+        float broad=sin(q.x*.92+sin(q.y*1.6))*sin(q.y*1.2-q.x*.21);
+        float seed=grain(floor(q*float2(86,53)+sin(q.yx*57)));
+        float freckle=(seed-.5)*(1-smoothstep(6,21,dist));
+        rgb*=.84+.069*broad+.135*freckle+.30*(dirt.r-.5)+.21*(dirt.g-.5);
+        // Wheel wear between pier and loading apron, with a broken gravel verge.
+        float lane=abs(q.x)+.31*(dirt.g-.5);
+        float lead=(1-smoothstep(.64,1.52,lane))*smoothstep(1.15,2.25,-q.y);
+        float apron=(1-smoothstep(1.15,2.05,abs(q.y+2.68)+.39*(dirt.g-.5)))*(1-smoothstep(1.7,3,abs(q.x+1.25)));
+        float yard=max(lead,apron);
+        half3 gravel=half3(.59,.513,.409)*(.97+.37*(dirt.g-.5)+.39*freckle);
+        rgb=lerp(rgb,gravel,saturate(yard*(.85+dirt.a*.3)));
+        half3 bank=rgb;
+        if(planted>.001) {
+            float groom=cover.a-.5;
+            half3 turf=lerp(rgb,half3(.195,.495,.245),.80);
+            turf+=half3(.045,.034,.017)*broad+half3(.14,.13,.03)*cover.g;
+            half3 root=rgb*half3(.32,.55,.57);
+            rgb=lerp(root,turf*(.97+groom*.34+freckle*.12),cut);
+            if(_Overview>.5) {
+                if(cut>.5) rgb=cover.r>.75 ? half3(.12,.40,.31)+groom*.10 : half3(.97,.83,.41);
+                else rgb=lerp(rgb,i.rgb,.65);
+            }
+            rgb=lerp(bank,rgb,smoothstep(.02,.84,planted));
         }
+        if(_Mower.x>0) {
+            float2 local=q-_Drive.xy;
+            float2 a=float2(abs(dot(local,float2(_Drive.w,-_Drive.z))),dot(local,_Drive.zw));
+            half width=lerp(.36,_Mower.x,smoothstep(1,1.23,a.y));
+            float occlusion=(1-smoothstep(width-.13,width+.2,a.x))*(1-smoothstep(.47,.81,abs(a.y-1.2)));
+            rgb*=1-.46*occlusion;
+        }
+    }
+    // A broad sky reflection on upward-facing painted steel.
+    if(_Tool>.5) {
+        half skyLine=smoothstep(.02,.45,reflect(-v,n).y);
+        rgb=rgb*(.95+.05*skyLine)+half3(.04,.078,.096)*skyLine*(.26+.74*edge);
     }
     float fog=1-exp(-max(0.0,dist-9)*.0093);
     return half4(lerp(rgb,_Haze.rgb,saturate(fog)*(1-_Overview)),1);

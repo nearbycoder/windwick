@@ -15,6 +15,7 @@ namespace Windwick
         public readonly int Beds;
         public readonly float TowerX,MillX,MillZ;
         public readonly System.Collections.Generic.List<(float x,float z)> Trees=new System.Collections.Generic.List<(float,float)>();
+        public readonly System.Collections.Generic.List<(float x,float z,float yaw)> Poles=new System.Collections.Generic.List<(float,float,float)>();
         readonly float[] lip=new float[Samples], grass=new float[Samples];
         static readonly Coastline[] all=new Coastline[Route.Stops];
         public static Coastline At(int p) => all[p]??(all[p]=new Coastline(p));
@@ -56,6 +57,17 @@ namespace Windwick
                 if(Math.Abs(x)<6 || Near(x,z,TowerX,Mid+4.75f,5.45f) || Near(x,z,MillX,MillZ,4.4f)) continue;
                 if((j+port)%7!=0) Trees.Add((x,z));
             }
+            Poles.Add((-5.77f,-.68f,-40));
+            int count=2*Mid>45 ? 4 : 2;
+            for(int k=1;k<=count;k++)
+            {
+                double a=-Math.PI*(.5+(double)k/(count+1));
+                float r=Radius(a)-4.25f;
+                float x=(float)Math.Cos(a)*r,z=(float)Math.Sin(a)*r;
+                if(!Near(x,z,MillX,MillZ,4.8f))
+                    Poles.Add((x,z+Mid,(float)(a*180/Math.PI+180)));
+            }
+            Poles.Add((TowerX>0 ? -1.65f : 1.65f,2*Mid+3.94f,-90));
             Soil=new bool[w*d];
             for(int j=0;j<Soil.Length;j++)
             {

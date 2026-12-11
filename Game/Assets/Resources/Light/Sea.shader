@@ -8,7 +8,8 @@ Shader "Windwick/Sea" {
    #pragma fragment frag
    #include "UnityCG.cginc"
    float _Overview, _Atlas;
-   float4 _Haze, _Sun;
+   sampler2D _Fields;
+   float4 _Haze, _Sun, _Zenith;
    struct Out {float4 pos:SV_POSITION; float3 world:TEXCOORD0;};
    Out vert(float4 v:POSITION) {
     Out o; o.pos=UnityObjectToClipPos(v); o.world=mul(unity_ObjectToWorld,v).xyz; return o;
@@ -24,13 +25,26 @@ Shader "Windwick/Sea" {
     float dist=lerp(length(d),44+11*sin(i.world.z*.085+i.world.x*.058),_Overview);
     float2 p=i.world.xz*lerp(1,.52,_Overview);
     float t=_Time.y;
-    float a=sin(2.6*p.y+.7*p.x+t*1.3)+.4*sin(1.44*p.x-1.55*p.y+t*1.65);
-    float b=sin(p.x*.75+a+sin(p.y+t*.5))+sin(p.y*6+a-t);
-    float3 rgb=lerp(float3(.08,.73,.71),float3(.085,.46,.68),smoothstep(8,66,dist));
-    rgb+=(.034*a+.035*b)*(1-.53*_Overview);
-    rgb+=smoothstep(1.84,1.994,b)*saturate(1-dist*.012)*(.6-.29*_Overview);
-    rgb+=pow(saturate(dot(normalize(d),reflect(-_Sun.xyz,float3(0,1,0)))),24)*.28;
-    return half4(lerp(rgb,_Haze.rgb,smoothstep(35,155,dist)),1);
+    // Cross-swell and short ripples move independently. Let the mip chain
+    // soften specular detail at grazing angles instead of sparkling at range.
+    float2 wind=float2(.013,.008)*t;
+    float4 swell=tex2D(_Fields,p*.032+wind);
+    float4 chop=tex2D(_Fields,float2(p.x*.061-p.y*.043,p.y*.063+p.x*.025)-wind*1.7+swell.r*.037);
+    float4 ripple=tex2D(_Fields,p*.175+wind*2.5+chop.rg*.026);
+    float2 slope=.23*(swell.gb-.5)+.29*(chop.rb-.5)+.21*(ripple.gb-.5);
+    float3 n=normalize(float3(slope.x,1,slope.y));
+    float3 ray=normalize(d);
+    float3 bounce=reflect(ray,n);
+    float facing=saturate(dot(-ray,n));
+    float fresnel=.075+.82*pow(1-facing,4);
+    float3 sky=lerp(_Haze.rgb,_Zenith.rgb,saturate(bounce.y*.94));
+    float3 deep=lerp(float3(.09,.56,.54),float3(.026,.235,.339),smoothstep(4,63,dist));
+    deep+=float3(.052,.145,.124)*(swell.r-.4)+.085*(chop.b-.5);
+    float3 rgb=lerp(deep,sky,fresnel);
+    float sun=saturate(dot(bounce,_Sun.xyz));
+    float foam=smoothstep(.84,.984,chop.b*.55+swell.g*.45)*(.34+ripple.a);
+    rgb+=float3(1,.958,.88)*(.18*pow(sun,32)+2.2*pow(sun,490)+foam*(1-smoothstep(12,50,dist)));
+    return half4(lerp(rgb,_Haze.rgb,smoothstep(47,201,dist)),1);
    }
    ENDCG
   }

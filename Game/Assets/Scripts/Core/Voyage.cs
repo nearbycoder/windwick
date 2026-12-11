@@ -6,10 +6,11 @@ namespace Windwick
     // A bed always progresses in one direction. Sell value and recovered parts
     // belong to the bed, so they cannot be earned a second time.
     public enum Bed : byte { Growing, Loose, Packed, Delivered }
+    public enum Handler { Mower, Rover, Courier }
     public enum Module { Head, Satchel, Fan, Bee, Rover, Dynamo }
     public struct Controls
     {
-        public float X, Z, Heading, Reach;
+        public float X, Z, Heading;
         public bool Trim, Pull, Run, Interact, Send;
     }
     public sealed partial class Voyage
@@ -71,7 +72,9 @@ namespace Windwick
         public bool NearPress => Distance(PressX, PressZ) <= 2.8f;
         public bool NearLight => Distance(0,LampZ) <= 2.5f;
         public int[] Pins {get; private set;}
-        public Action<int,Bed> Changed;
+        public Action<int,Bed,Handler> Changed;
+        public Action<bool> Delivered;
+        public const float DeckCenter=1.55f, DeckDepth=.425f;
         public Action<string> Notice;
         float work, rover, active;
         Bed[] field;
@@ -152,8 +155,10 @@ namespace Windwick
             rover-=Tick;
             if(rover<=0 && active>0)
             {
-                if(work>=1) work-=Sweep(RoverX,RoverZ,RoverRadius,false,Math.Min((int)work,2+n));
-                Sweep(RoverX,RoverZ,RoverRadius+.48f,true,4+n);
+                float ahead=.44f/Math.Max(.01f,dist);
+                float x=RoverX+dx*ahead,z=RoverZ+dz*ahead;
+                if(work>=1) work-=Sweep(x,z,RoverRadius,false,Math.Min((int)work,2+n),Handler.Rover);
+                Sweep(x,z,RoverRadius+.26f,true,4+n,Handler.Rover);
                 rover=.20f-.12f*Rise(n,18);
             }
         }
@@ -174,6 +179,13 @@ namespace Windwick
                 else if(Coast.Walkable(nx,Z)) X=nx;
                 else if(Coast.Walkable(X,nz)) Z=nz;
                 Repel(PressX,PressZ,1.39f); Repel(0,LampZ,.78f);
+                if(Z< -2 && X< -4.5f) {
+                    Repel(-6.74f,-3.39f,.83f);
+                    Repel(-6.06f,-4.49f,.83f);
+                }
+                foreach(var pole in Coast.Poles) {
+                    if(Math.Abs(X-pole.x)<.38f) Repel(pole.x,pole.z,.38f);
+                }
             }
             int helper=Level(Module.Bee);
             if(Transit>0)
@@ -196,12 +208,12 @@ namespace Windwick
 
             Gust=Math.Max(0,Gust-Tick);
             float dx=(float)Math.Sin(Heading*Math.PI/180), dz=(float)Math.Cos(Heading*Math.PI/180);
-            float reach = c.Reach>=.2f ? Math.Min(2.4f,c.Reach) : 1.24f;
+
             stroke=Math.Max(0,stroke-Tick); vacuum=Math.Max(0,vacuum-Tick); bee=Math.Max(0,bee-Tick);
             if(c.Trim && stroke<=0 && work>=1)
             {
                 float r=Radius;
-                int hits=Sweep(X+dx*reach,Z+dz*reach,r,false,(int)work);
+                int hits=Sweep(X+dx*DeckCenter,Z+dz*DeckCenter,r,false,(int)work,Handler.Mower,dx,dz);
                 work-=hits;
                 stroke=hits>0 ? Periods[Math.Min(4,level[0])]*(1-.60f*Rise(Math.Max(0,level[0]-4),14)) : .04f;
                 if(hits>0 && Gust<=0)
@@ -210,14 +222,14 @@ namespace Windwick
                     if(windCharge>=1) { Gust=6+5*Rise(level[5],22); windCharge=0; }
                 }
             }
-            if(c.Pull && vacuum<=0 && Loose>0)
+            if((c.Pull || AutoBag && c.Trim) && vacuum<=0 && Loose>0)
             {
-                Sweep(X+dx*reach*.68f,Z+dz*reach*.68f,PullRadius,true,6+Level(Module.Fan)*6);
+                Sweep(X+dx*1.36f,Z+dz*1.36f,Math.Max(PullRadius,Radius+.24f),true,6+Level(Module.Fan)*6,Handler.Mower,dx,dz);
                 vacuum=.065f;
             }
             if(helper>0 && bee<=0 && Loose>0)
             {
-                Sweep(X,Z,1.65f+3.8f*Rise(helper,6)+1.67f*Rise(level[2],8),true,4*helper+Level(Module.Fan)*2);
+                Sweep(X,Z,1.65f+3.8f*Rise(helper,6)+1.67f*Rise(level[2],8),true,4*helper+Level(Module.Fan)*2,Handler.Courier);
                 bee=.12f;
             }
             FollowTrail();
@@ -228,8 +240,8 @@ namespace Windwick
             if(d>=radius || d<.0001f) return;
             X=x+(X-x)*radius/d; Z=z+(Z-z)*radius/d;
         }
-        // Center-first sweep prevents a partially depleted head from cutting
-        // the rear edge of the circle while leaving grass under the nozzle.
+        // Keep a center-first contact order when the drive runs short of power.
+        // The working edge is a rectangle in deck space, regardless of camera tilt.
         static readonly int[] ordered=Offsets();
         static int[] Offsets()
         {
@@ -239,10 +251,10 @@ namespace Windwick
             Array.Sort(cells,(a,b)=>D(a).CompareTo(D(b)));
             return cells;
         }
-        int Sweep(float x,float z,float radius,bool pull,int limit)
+        int Sweep(float x,float z,float radius,bool pull,int limit,Handler handler,float dx=0,float dz=0)
         {
             int mx=(int)Math.Floor((x+Half)/Pitch), mz=(int)Math.Floor(z/Pitch);
-            float range=radius/Pitch+1;
+            float range=radius/Pitch+1.55f;
             int hits=0;
             foreach(int id in ordered)
             {
@@ -253,7 +265,11 @@ namespace Windwick
                 int i=row*Width+col;
                 if(!Planted(i) || field[i]!=(pull ? Bed.Loose : Bed.Growing)) continue;
                 float a=BedX(i)-x, b=BedZ(i)-z;
-                if(a*a+b*b>radius*radius) continue;
+                if(handler==Handler.Mower && !pull)
+                {
+                    if(Math.Abs(a*dz-b*dx)>radius || Math.Abs(a*dx+b*dz)>DeckDepth) continue;
+                }
+                else if(a*a+b*b>radius*radius || handler==Handler.Mower && a*dx+b*dz< -1.27f) continue;
                 if(pull)
                 {
                     if(Bag==Capacity) return hits;
@@ -271,14 +287,14 @@ namespace Windwick
                     if(Tough(i) && !split[i])
                     {
                         split[i]=true;
-                        Changed?.Invoke(i,Bed.Growing);
+                        Changed?.Invoke(i,Bed.Growing,handler);
                         if(++hits==limit) return hits;
                         continue;
                     }
                     split[i]=false;
                     Loose++; field[i]=Bed.Loose;
                 }
-                Changed?.Invoke(i,field[i]);
+                Changed?.Invoke(i,field[i],handler);
                 if(++hits==limit) return hits;
             }
             return hits;
@@ -299,6 +315,7 @@ namespace Windwick
             bool full=quantity==Capacity;
             int payout=value+(full ? value/5 : 0);
             Cash+=payout; Sold+=quantity; LifetimeSold+=quantity; Turnovers++;
+            Delivered?.Invoke(flight);
             Notice?.Invoke((flight ? "Bumble delivered" : "Pressed")+$"   {quantity}    +{payout} tokens"+(full?"   (+20%)":""));
             Transit=0; manifest=0;
             if(!wasReady && Ready) Notice?.Invoke("Power restored!   Light the relay");

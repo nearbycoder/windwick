@@ -5,102 +5,152 @@ namespace Windwick
 {
     public sealed partial class WindwickGame
     {
-        private int previewHead = -1;
-        Transform[] housings, mechanisms;
-        Transform gaugeNeedle;
-        static readonly Vector3 DialAxis = new Vector3(-.18f, .31f, -1f).normalized;
+        // The machine shares the scene's depth buffer, sun and ground plane.
+        // The player's eyes can look around independently of the cutting edge.
+        static readonly string[] Attachments={"deckComb","deckReel","deckCrown","deckVac",
+            "deckRake","deckAuger","deckMagnet","deckPrism","deckJet","deckStar"};
+        static readonly int[] SpecialIDs={4,5,4,7,6,8,5,7,9};
+        static readonly int[] Speeds={480,103,184,134,89,107,119,135,116,167};
+        int previewHead=-1,headID=-1;
+        Transform rig,grips,gloves,fan,fillStrip,needle,dual,triple;
+        readonly Transform[] tires=new Transform[2];
+        readonly Section[] sections=new Section[3];
+        float wheelTravel,turnTravel,bladePhase,motor,fillLevel;
+        Vector3 drivePosition;
+        float driveYaw;
+        static readonly Vector3 KnifePivot=new Vector3(0,-.109f,.382f);
+        static readonly Vector3 FanPivot=new Vector3(0,.099f,.370f);
+        static readonly Vector3 ReelPivot=new Vector3(0,-.015f,.400f);
 
-        // Bearing and pickup positions in metres relative to each fixed housing.
-        // The oscillating heads use the same cycle rate as the rotary drives.
-        readonly struct Drive
+        static Transform Part(Transform root,string id,Vector3 point) => Place(root,id,point,1,0,Enamel);
+        sealed class Section
         {
-            public readonly Vector3 Pivot, Mouth, Axis;
-            public readonly float Rpm;
-            public Drive(float y, float z, float mouthY, float mouthZ, Vector3 axis, float rpm)
+            public readonly Transform Root;
+            readonly Transform casing,drive,roller,left,right,rotor1,rotor2;
+            readonly MeshFilter metal,shaft;
+            public Section(Transform frame)
             {
-                Pivot = new Vector3(0, y, z);
-                Mouth = new Vector3(0, mouthY, mouthZ);
-                Axis = axis;
-                Rpm = rpm;
+                Root=new GameObject("Cutting unit").transform;
+                Root.SetParent(frame,false);
+                casing=Part(Root,Attachments[0],Vector3.zero);
+                drive=Part(Root,Attachments[0]+"Motion",KnifePivot);
+                metal=casing.GetComponent<MeshFilter>(); shaft=drive.GetComponent<MeshFilter>();
+                roller=Part(Root,"deckRoller",new Vector3(0,-.111f,.109f));
+                left=Part(Root,"deckWheel",new Vector3(-.564f,-.054f,.174f));
+                right=Part(Root,"deckWheel",new Vector3(.564f,-.054f,.174f));
+                rotor1=Part(Root,"deckBlade",new Vector3(-.242f,-.101f,.370f));
+                rotor2=Part(Root,"deckBlade",new Vector3(.242f,-.101f,.370f));
+            }
+            public void Fit(int id)
+            {
+                string model=Attachments[id];
+                metal.sharedMesh=Get(model); shaft.sharedMesh=Get(model+"Motion");
+                bool rotary=id==2 || id==9;
+                roller.gameObject.SetActive(!rotary && id!=0);
+                rotor1.gameObject.SetActive(rotary); rotor2.gameObject.SetActive(rotary);
+                drive.localPosition=rotary ? FanPivot : id==0 ? KnifePivot : ReelPivot;
+                drive.localRotation=Quaternion.identity;
+            }
+            public void Turn(int id,float degrees,float power,float travel,float turn)
+            {
+                float d=travel-turn*Root.localPosition.x;
+                float spread=turn*Root.localScale.x*.564f;
+                left.localRotation=Quaternion.Euler((d+spread)*Mathf.Rad2Deg/.116f,0,0);
+                right.localRotation=Quaternion.Euler((d-spread)*Mathf.Rad2Deg/.116f,0,0);
+                if(id==0) drive.localPosition=KnifePivot+Vector3.right*(.029f*power*Mathf.Sin(degrees*Mathf.Deg2Rad));
+                else if(id==2 || id==9)
+                {
+                    drive.localRotation=rotor1.localRotation=Quaternion.Euler(0,degrees,0);
+                    rotor2.localRotation=Quaternion.Euler(0,-degrees,0);
+                }
+                else
+                {
+                    drive.localRotation=Quaternion.Euler(degrees,0,0);
+                    roller.localRotation=Quaternion.Euler(d*Mathf.Rad2Deg/.059f,0,0);
+                }
             }
         }
-
-        // Matches Attachments. The swept comb and rake have custom motion below.
-        static readonly Drive[] Drives = {
-            new Drive(0,      0,     .008f, .080f, Vector3.zero,    480), // comb
-            new Drive(-.040f, .172f,-.070f, .062f, Vector3.right,   165), // reel
-            new Drive(-.092f, .166f,-.128f, .078f, Vector3.up,      215), // crown
-            new Drive(0,      .087f,-.062f, .239f, Vector3.forward, 340), // vacuum
-            new Drive(0,      .074f,-.014f, .028f, Vector3.right,   230), // rake
-            new Drive(-.024f, .128f,-.014f, .028f, Vector3.right,   131), // auger
-            new Drive(-.024f, .128f,-.014f, .028f, Vector3.right,   148), // salvage roller
-            new Drive(-.024f, .128f,-.014f, .028f, Vector3.right,   172), // prism
-            new Drive(-.024f, .128f,-.014f, .028f, Vector3.right,   192), // heat jet
-            new Drive(-.070f, .118f,-.092f, .095f, Vector3.up,      157)  // star
-        };
-
-        Vector3 Intake => head ? head.TransformPoint(Drives[headID].Mouth) : rig.position;
 
         void AssembleRig()
         {
-            rig.gameObject.layer = 8;
-            Transform Part(Transform parent, string id, Vector3 at)
-            {
-                Transform part = Place(parent, id, at, 1, 0, Enamel, false);
-                part.gameObject.layer = 8;
-                return part;
-            }
-
-            Part(rig, "glove", Vector3.zero);
-            gaugeNeedle = Part(rig, "rigNeedle", new Vector3(-.009f, .017f, -.131f) + DialAxis * .010f);
-            housings = new Transform[Attachments.Length];
-            mechanisms = new Transform[Attachments.Length];
-            for (int i = 0; i < Attachments.Length; ++i)
-            {
-                string id = Attachments[i];
-                housings[i] = Part(rig, id, new Vector3(0, 0, .505f));
-                housings[i].gameObject.SetActive(false);
-                mechanisms[i] = Part(housings[i], id + "Motion", Drives[i].Pivot);
-            }
+            rig=Part(null,"mower",Vector3.zero);
+            grips=Part(rig,"controls",Vector3.zero);
+            gloves=Part(grips,"hands",Vector3.zero);
+            AssembleKeeper();
+            table=Place(null,"serviceBay",BenchOrigin+Vector3.forward*1.08f);
+            table.gameObject.SetActive(false);
+            needle=Part(grips,"bagneedle",new Vector3(.304f,1.11f,.512f));
+            fan=Part(rig,"mowerFan",new Vector3(0,.386f,.965f));
+            fillStrip=Part(rig,"mowerFill",new Vector3(-.128f,.438f,.708f));
+            for(int i=0;i<2;i++) tires[i]=Part(rig,"mowerWheel",new Vector3(i==0 ? -.311f:.311f,.145f,.814f));
+            dual=Part(rig,"dualCarrier",Vector3.zero);
+            triple=Part(rig,"tripleCarrier",Vector3.zero);
+            for(int i=0;i<3;i++) sections[i]=new Section(rig);
+            rig.gameObject.SetActive(false);
         }
-
-        void AnimateRig(float dt, float bob)
+        int EquippedHead => game.Special ? SpecialIDs[game.Region] :
+            game.Level(Module.Head)>=3 ? 2 : game.Level(Module.Head)>=1 ? 1 : 0;
+        bool MowerClear(Vector3 forward)
         {
-            int level = game.Level(Module.Head);
-            int id = pull && !trim ? 3 : game.Special ? SpecialIDs[game.Region] :
-                     level >= 3 ? 2 : level >= 1 ? 1 : 0;
-            if (survey && previewHead >= 0 && previewHead < housings.Length) id = previewHead;
-
-            if (headID != id)
+            Vector3 deck=new Vector3(game.X,0,game.Z)+forward*Voyage.DeckCenter;
+            if(game.NearDock || !game.Coast.Walkable(deck.x,deck.z)) return false;
+            if(game.NearPress && (deck-new Vector3(Voyage.PressX,0,Voyage.PressZ)).sqrMagnitude<1.45f) return false;
+            return !game.NearLight || (deck-new Vector3(0,0,game.LampZ)).sqrMagnitude>=.65f;
+        }
+        void AnimateRig(float dt)
+        {
+            bool inspect=page==Page.Inspect;
+            bool chart=page==Page.Chart;
+            bool show=!game.Afloat && page!=Page.Title && page!=Page.Reset && page!=Page.Arrival &&
+                !(chart && worldMap) && !game.NearDock;
+            Quaternion direction=Quaternion.Euler(0,yaw,0);
+            Vector3 forward=direction*Vector3.forward,basePoint=new Vector3(game.X,0,game.Z);
+            show=show && MowerClear(forward);
+            Shader.SetGlobalVector("_Drive",new Vector4(game.X,game.Z,forward.x,forward.z));
+            Shader.SetGlobalVector("_Mower",new Vector4(show && !chart ? game.Radius : 0,trim ? 1:0,pull || game.AutoBag && trim ? 1:0,0));
+            show|=inspect;
+            if(rig.gameObject.activeSelf!=show) rig.gameObject.SetActive(show);
+            // Keep the dial current while parked, including during an unload.
+            fillLevel=Mathf.Lerp(fillLevel,(float)game.Bag/game.Capacity,1-Mathf.Exp(-dt*12));
+            needle.localRotation=Quaternion.Euler(35,25,0)*Quaternion.AngleAxis(Mathf.Lerp(118,-118,fillLevel),Vector3.forward);
+            fillStrip.gameObject.SetActive(fillLevel>.003f);
+            fillStrip.localScale=new Vector3(fillLevel,1,1);
+            if(!show) {drivePosition=basePoint; driveYaw=yaw; return;}
+            grips.gameObject.SetActive(true); gloves.gameObject.SetActive(!inspect && !chart);
+            if(inspect) {basePoint=BenchOrigin; direction=Quaternion.identity;}
+            rig.SetPositionAndRotation(basePoint,direction);
+            Walk(dt,basePoint-drivePosition,lift>.38f && !chart && !inspect);
+            int id=inspect ? exhibit : pull && !trim ? 3 : EquippedHead;
+            if(survey && previewHead>=0) id=previewHead;
+            int units=game.Decks;
+            float scale=game.Radius*2/(1.20f*units);
+            dual.gameObject.SetActive(units==2); triple.gameObject.SetActive(units==3);
+            dual.localScale=triple.localScale=new Vector3(scale,1,1);
+            if(!inspect)
             {
-                if (head) head.gameObject.SetActive(false);
-                headID = id;
-                head = housings[id];
-                head.gameObject.SetActive(true);
+                wheelTravel+=Vector3.Dot(basePoint-drivePosition,forward);
+                turnTravel+=Mathf.DeltaAngle(driveYaw,yaw)*Mathf.Deg2Rad;
+                drivePosition=basePoint; driveYaw=yaw;
             }
-
-            float scale = id == 3 ? 1 + Mathf.Min(4, game.Level(Module.Fan)) * .05f :
-                          (id == 1 && level == 2 || id == 2 && level == 4) ? 1.17f : 1f;
-            if (head.localScale.x != scale) head.localScale = Vector3.one * scale;
-
-            Drive drive = Drives[id];
-            Transform movingPart = mechanisms[id];
-            motor = Mathf.MoveTowards(motor, trim || pull ? 1 : 0, dt * 7.8f);
-            spin = Mathf.Repeat(spin + dt * motor * drive.Rpm * 6f, 360f);
-            if (id == 0)
-                movingPart.localPosition = drive.Pivot + Vector3.right * (.015f * motor * Mathf.Sin(spin * Mathf.Deg2Rad));
-            else
+            motor=Mathf.MoveTowards(motor,(inspect ? testMotor : (trim || pull) && Playing) ? 1 : 0,dt*6);
+            bladePhase=Mathf.Repeat(bladePhase+dt*motor*Speeds[id]*6,360);
+            for(int i=0;i<sections.Length;i++)
             {
-                float angle = id == 4 ? 12f * motor * Mathf.Sin(spin * Mathf.Deg2Rad) : spin;
-                movingPart.localRotation = Quaternion.AngleAxis(angle, drive.Axis);
+                var unit=sections[i];
+                if(id!=headID) unit.Fit(id);
+                unit.Root.gameObject.SetActive(i<units);
+                if(i>=units) continue;
+                unit.Root.localPosition=new Vector3((i-(units-1)*.5f)*1.2f*scale,.17f,1.20f);
+                unit.Root.localScale=new Vector3(scale,1,1);
+                unit.Turn(id,bladePhase,motor,wheelTravel,turnTravel);
             }
-
-            float fill = Mathf.Clamp01((float)game.Bag / game.Capacity);
-            gaugeNeedle.localRotation = Quaternion.AngleAxis(260f * fill, DialAxis);
-            float shake = steady ? 0 : motor * .002f * Mathf.Sin(simClock * 53f);
-            float sway = steady ? 0 : Mathf.Sin(step * .5f) * .012f;
-            rig.localPosition = new Vector3(.385f + sway, -.17f - bob * .55f + shake, .732f + motor * .035f);
-            rig.localRotation = Quaternion.Euler(10f + motor * 7f, -26f + sway * 80f, 3f);
+            headID=id;
+            for(int i=0;i<2;i++)
+            {
+                float roll=wheelTravel-turnTravel*tires[i].localPosition.x;
+                tires[i].localRotation=Quaternion.Euler(roll*Mathf.Rad2Deg/.145f,0,0);
+            }
+            fan.Rotate(0,motor*dt*1470,0,Space.Self);
         }
     }
 }

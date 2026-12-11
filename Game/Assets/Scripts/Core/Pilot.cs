@@ -10,6 +10,7 @@ namespace Windwick
         public int Purchases;
         public void Equip(Voyage g)
         {
+            if(g.Equipped && g.Cash>=g.BaggerPrice && g.FitBagger()) Purchases++;
             while(g.Buy(g.Suggested)) Purchases++;
             if(g.Port>0 && !g.Special) g.ChangeTool();
         }
@@ -42,7 +43,7 @@ namespace Windwick
             bool full=g.Bag==g.Capacity;
             bool send=g.Bag>0 && (full || (g.Sold<g.Goal && g.Sold+g.Bag>=g.Goal) ||
                 (g.SpecialtySold<g.Quota && !g.NeedsType));
-            float tx, tz;
+            float tx, tz; bool mow=false;
             if(g.Ready) { tx=0; tz=g.LampZ; }
             else if(send && g.Level(Module.Bee)<2)
             {
@@ -55,15 +56,22 @@ namespace Windwick
                     target=Find(g); refresh=45;
                 }
                 if(target<0) return new Controls{Send=send};
-                tx=g.BedX(target); tz=g.BedZ(target);
+                tx=g.BedX(target); tz=g.BedZ(target); mow=true;
             }
             float x=tx-g.X,z=tz-g.Z;
             float dist=g.Distance(tx,tz);
             if(g.NearPress && g.Z<Voyage.PressZ+.1f && tz>=0) x=3;
             if(g.NearLight && !g.Ready && g.Z>g.LampZ && tz<g.Length) x=4;
-            return new Controls {X=x,Z=z,Heading=(float)(Math.Atan2(x,z)*180/Math.PI),
-                Reach=Math.Max(.23f,Math.Min(dist,1.25f)),Run=true,Trim=!g.Ready && !full,
-                Pull=true,Send=send,Interact=g.Ready && g.NearLight};
+            float heading=(float)(Math.Atan2(x,z)*180/Math.PI);
+            // A target underneath the handle requires backing up to align the deck.
+            if(mow && dist<1.4f)
+            {
+                if(dist<.005f) { x=0; z=-1; }
+                else { x=-x/dist; z=-z/dist; }
+            }
+            return new Controls {X=x,Z=z,Heading=heading,
+                Run=true,Trim=!g.Ready && !full,
+                Pull=!g.AutoBag || full || g.Ready,Send=send,Interact=g.Ready && g.NearLight};
         }
     }
 }

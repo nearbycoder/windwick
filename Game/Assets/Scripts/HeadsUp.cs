@@ -65,16 +65,14 @@ namespace Windwick
         void Hud()
         {
             float mid=W*.5f;
-            Box(mid-4,H*.5f-4,8,8,Alpha(Deep,.58f),4);
-            Box(mid-2.5f,H*.5f-2.5f,5,5,White,3);
             if(quiet && !useTouch) return;
 
-            EdgeFade(-8,-4,467,useTouch ? 310 : game.Quota>0 ? 242 : 206);
+            EdgeFade(-8,-4,476,game.Quota>0 ? 343 : 306);
             FloatText(28,14,221,33,game.Title,23,White);
             string progress=$"{game.Lights:00}  /  {Voyage.Stages}";
             FloatText(215,18,62,28,progress,14,Accent,TextAnchor.MiddleRight);
             Progress(29,53,248,5,(float)game.Sold/game.Goal,Gold);
-            FloatText(29,63,172,25,$"Fuel   {game.Sold:N0} / {game.Goal:N0}",15,White);
+            FloatText(29,63,197,25,$"Lamp fuel   {game.Sold:N0} / {game.Goal:N0}",15,White);
             for(int i=0;i<game.Pins.Length;i++)
             {
                 float left=283-(game.Pins.Length-i)*18;
@@ -92,20 +90,20 @@ namespace Windwick
             FloatText(W-tw-32,14,tw+4,37,tokens,23,Gold,TextAnchor.MiddleRight);
             if(!useTouch)
             {
+                Shortcut(W-298,54,"C","View",24);
                 Shortcut(W-207,54,"Tab","Shop",36);
                 Shortcut(W-110,54,"M","Map",24);
                 if(!game.Equipped && game.Cash>=game.Price((Module)game.Shortfall))
                     Box(W-217,64,6,6,Gold,3);
             }
-            float bagY=useTouch ? (game.Quota>0 ? 125 : 94) : H-75;
-            if(!useTouch) EdgeFade(-8,H-163,455,169,false,false);
+            float bagY=game.Quota>0 ? 125 : 94;
 
             float f=(float)game.Bag/game.Capacity;
             Image(Gauge(Mathf.RoundToInt(f*50)),25,bagY,55);
             Image(badges[1],36,bagY+10,33);
             FloatText(89,bagY+1,211,29,$"{game.Bag:N0} / {game.Capacity:N0}",19,f>=1 ? Gold : White);
             string device=game.Special && (!pull || trim) ? Route.Specialty[game.Region] : game.Item(pull&&!trim ? Module.Fan : Module.Head);
-            FloatText(90,bagY+26,222,23,game.Transit>0 ? "Bumble in flight" : device,15,Soft);
+            FloatText(90,bagY+26,222,23,game.Transit>0 ? "Bumble in flight" : game.AutoBag ? "Auto-bag on" : device,15,Soft);
             if(game.Gust>0)
             {
                 GUI.DrawTexture(new Rect(mid-108,-41,216,120),edge);
@@ -116,8 +114,8 @@ namespace Windwick
             if(help.Length>0)
             {
                 float width=Mathf.Clamp(help.Length*10.4f+112,328,678);
-                GUI.DrawTexture(new Rect(mid-width*.5f,H-86,width,91),edge);
-                FloatText(mid-width*.5f,H-57,width,34,help,17,White,TextAnchor.MiddleCenter);
+                Box(mid-width*.5f+29,H-59,width-58,37,Alpha(Night,.77f),18);
+                FloatText(mid-width*.5f,H-58,width,34,help,16,White,TextAnchor.MiddleCenter);
             }
             if(noticeTime>0)
             {
@@ -155,19 +153,19 @@ namespace Windwick
                 return $"Workshop    /    {Voyage.Modules[game.Shortfall]} rank {game.Required((Module)game.Shortfall)} required";
             if(game.Ready) return game.NearLight ? useTouch ? "Tap Light" : "E   Light the relay" : "";
             if(game.Transit>0) return "";
-            if(game.Bag>=game.Capacity && game.Level(Module.Bee)<2) return "Bag full    ·    Walk to the press";
+            if(game.Bag>=game.Capacity && game.Level(Module.Bee)<2) return "Catcher full    ·    Walk to the press";
             if(game.NearPress && game.Cash>0 && game.Ranks<3) return useTouch ? "Shop   ·   Fit an upgrade" : "E   Open workshop";
             if(game.Sold+game.Bag>=game.Goal && game.NeedsType) return game.Variety==1 ? "Map   ·   Harvest the teal patches" : "Map   ·   Harvest the gold patches";
             if(game.Sold+game.Bag>=game.Goal && game.Contacts<game.Pins.Length) return "Collect beneath the brass rings";
             if(game.Bag>0 && (game.Sold<game.Goal && game.Sold+game.Bag>=game.Goal || game.SpecialtySold<game.Quota && !game.NeedsType))
-                return game.Level(Module.Bee)>=2 ? useTouch ? "Send your satchel" : "Q   Send your satchel" : "Take the last load to the press";
+                return game.Level(Module.Bee)>=2 ? useTouch ? "Send your load" : "Q   Send your load" : "Take the last load to the press";
             if(game.Port>0 && game.Cut<180 && !game.Special)
                 return (useTouch ? "Tool" : "R")+"   Try the "+Route.Specialty[game.Region];
-            if(game.Cut==0 && game.Port==0) return useTouch ? "Drag to move and look    ·    Hold Trim" : "WASD   Move       Left click   Trim";
-            if(game.Sold==0 && game.Bag==0 && game.Port==0) return useTouch ? "Hold Pull to collect" : "Hold right click to collect";
+            if(game.Cut==0 && game.Port==0) return useTouch ? "Drag to move and look    ·    Hold Mow" : "WASD   Move       Left click   Mow";
+            if(!game.AutoBag && game.Sold==0 && game.Bag==0 && game.Port==0) return useTouch ? "Hold Collect to pick up clippings" : "Hold right click to collect";
             if(game.Sold==0 && game.Bag>=32 && game.Level(Module.Bee)<2) return "Walk to the press to sell";
-            if(game.Cash>=80 && game.Level(Module.Head)==0) return useTouch ? "Shop    ·    Fit a wider cutter" : "Tab   Fit a wider cutter";
-            if(game.Time<27 && game.Bag>0 && !useTouch) return "Hold both buttons to cut and collect";
+            if(game.Cash>=80 && game.Level(Module.Head)==0) return useTouch ? "Shop    ·    Fit a reel mower" : "Tab   Fit a reel mower";
+            if(!game.AutoBag && game.Time<27 && game.Bag>0 && !useTouch) return "Hold both buttons to cut and collect";
             return "";
         }
         void Waypoint(Vector3 point,string title,Color c)

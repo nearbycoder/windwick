@@ -1,0 +1,2 @@
+# Preserve Unity mesh and material byte streams on every platform.
+*.bytes binary

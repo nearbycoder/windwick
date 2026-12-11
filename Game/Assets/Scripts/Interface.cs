@@ -77,12 +77,14 @@ namespace Windwick
             W=safe.width/scale; H=safe.height/scale;
             GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,Screen.height-safe.yMax,0),Quaternion.identity,Vector3.one*scale);
             GUI.depth=-1;
+            if(page==Page.Inspect) { Showroom(); return; }
             if(page==Page.Title) { Title(); return; }
             if(Playing) { if(game.Afloat) SeaHud(); else Hud(); return; }
             if(page==Page.Chart) { Chart(); return; }
             if(page==Page.Arrival) { Arrival(); return; }
             Box(-W,-H,W*3,H*3,Alpha(Deep,.35f));
             if(page==Page.Workshop) Workshop();
+            if(page==Page.Bagging) Bagging();
 
             if(page==Page.Pause) Pause();
             if(page==Page.Reset) ResetPanel();
@@ -122,6 +124,42 @@ namespace Windwick
             Mid(x,y-1,36,36,"×",28,Soft,false);
             return Hit(x,y,36,36);
         }
+        void Bagging()
+        {
+            float x=(W-730)*.5f,y=(H-355)*.5f;
+            Sheet(x,y,730,355);
+            Text(x+30,y+19,350,42,"Bagging add-ons",28,White);
+            Wallet(x+485,y+21);
+            if(Close(x+673,y+21)) { Show(Page.Workshop); return; }
+            Text(x+31,y+65,670,25,"Optional equipment    /    The handlebar dial shows how full your catcher is.",16,Soft,false);
+            for(int i=0;i<2;i++)
+            {
+                int cost=i==0 ? Voyage.LinkCost : Voyage.CompactorCost;
+                int need=i==0 ? Voyage.LinkLights : Voyage.CompactorLights;
+                bool fitted=game.Bagger>i, available=game.Bagger==i && game.BaggerAvailable;
+                float top=y+106+91*i;
+                Box(x+30,top,670,1,Hair);
+                Image(badges[i==0 ? 2 : 1],x+28,top+18,51);
+                Text(x+94,top+9,326,30,i==0 ? "Auto-bagger" : "Grass compactor",20,White);
+                Text(x+94,top+37,424,23,i==0 ? "Hold Mow to cut and collect in a single pass." : "Carry 50% more with every size of catcher.",16,Soft,false);
+                string state=fitted ? (i==0 ? (game.AutoBag ? "On" : "Off")+(useTouch ? "" : "    ·    T to switch in the field") : $"Fitted    ·    {game.Capacity:N0} cuttings per load") :
+                    game.Season==0 && game.Lights<need ? $"Light {need} beacons    ·    {game.Lights} / {need}" :
+                    game.Bagger<i ? "Fit the auto-bagger first" : "Available";
+                Text(x+94,top+60,425,23,state,14,fitted || available ? Accent : Gold);
+                if(!fitted) {
+                    if(Button(x+532,top+24,165,42,(available ? "Fit   " : "")+cost.ToString("N0")+" tokens",
+                        true,available && game.Cash>=cost,16) && game.FitBagger()) Save();
+                }
+                else if(i==0) {
+                    if(Button(x+532,top+24,165,42,game.AutoBag ? "Switch off" : "Switch on",false,true,17))
+                    { game.ToggleBagger(); Save(); }
+                }
+                else Mid(x+532,top+24,165,42,"Installed",17,Accent);
+            }
+            Box(x+30,y+288,670,1,Hair);
+            if(Button(x+28,y+301,166,37,"Back to shop",false,true,16)) Show(Page.Workshop);
+            Text(x+212,y+303,481,33,"You can always collect loose grass separately.",15,Soft,false,TextAnchor.MiddleRight);
+        }
         void Workshop()
         {
             float x=(W-816)*.5f,y=(H-546)*.5f;
@@ -129,9 +167,12 @@ namespace Windwick
             Text(x+29,y+14,350,48,"Workshop",29,White);
             Text(x+29,y+58,654,25,game.Equipped ? "All required ranks fitted. Spend spare tokens on your next upgrades." :
                 "Fit the ranks marked in gold to power this beacon.",16,Soft,false);
+            if(Button(x+217,y+22,154,34,"Inspect mower",false,true,16)) { Inspect(); return; }
+            if(Button(x+383,y+22,165,34,"Bagging add-ons",false,true,16)) { Show(Page.Bagging); return; }
+            if(game.BaggerAvailable && game.Cash>=game.BaggerPrice) Box(x+534,y+20,9,9,Gold,5);
             Wallet(x+573,y+19);
             if(Close(x+758,y+20)) Show(Page.Field);
-            string details="Full bags earn 20% more tokens. Refund a spare rank to change your setup.";
+            string details="Full catchers earn 20% more tokens. Refund a spare rank to change your setup.";
             for(int i=0;i<Voyage.Tracks;i++)
             {
                 Module id=(Module)i;
@@ -176,8 +217,8 @@ namespace Windwick
             Text(x+33,y+79,575,81,Route.Stories[game.Region],17,Soft,false,TextAnchor.UpperLeft,true);
             Box(x+32,y+163,576,1,Hair);
             Text(x+34,y+177,575,68,game.Afloat ?
-                (useTouch ? "Drive with the stick. Tap Map to set a destination and Dock at a pier." : "W / S   Throttle and reverse      A / D   Steer      Shift   Boost\nE   Dock at any pier      M   Choose destination      Tab   Upgrade") : useTouch ? "Drag left to move and right to look. Trim and pull beneath brass rings. Return to the press to earn tokens." :
-                "WASD   Walk      Shift   Run      Space   Trim      F   Collect      E   Use\nR   Attachment      Q   Courier      G   Field press      H   Hide HUD",
+                (useTouch ? "Drive with the stick. Tap Map to set a destination and Dock at a pier." : "W / S   Throttle and reverse      A / D   Steer      Shift   Boost\nE   Dock at any pier      M   Choose destination      Tab   Upgrade") : useTouch ? "Drag left to move and right to look. Mow and collect beneath brass rings. Return to the press to earn tokens." :
+                "WASD   Walk      Shift   Run      Space   Mow      F   Collect      E   Use\nR   Attachment      Q   Courier      G   Field press      H   Hide HUD",
                 16,White,true,TextAnchor.MiddleLeft,true);
             Box(x+32,y+258,576,1,Hair);
             Text(x+34,y+275,220,34,$"Look speed    {sensitivity:0.0}x",17,Pale);
@@ -192,6 +233,7 @@ namespace Windwick
                 harbor.Release(); harbor=new Harbor(game,eco);
             }
             if(Button(x+34,y+391,189,45,"Resume",true,true,18)) { Save(); Show(Page.Field); }
+            if(Button(x+237,y+391,179,45,raised ? "Lower view" : "Raise view",false,true,17)) raised=!raised;
             if(Button(x+430,y+391,174,45,"Save & leave",false,true,17)) { Save(); Show(Page.Title); }
         }
         void ResetPanel()
@@ -239,9 +281,9 @@ namespace Windwick
             Box(stick.x-71,stick.y-71,142,142,Alpha(Deep,.31f),71);
             Box(stick.x-32+pad.x*57,stick.y-32-pad.y*57,64,64,Alpha(Milk,.6f),32);
             Box(W-327,H-175,118,118,trim ? Milk : Alpha(Gold,.83f),59);
-            Mid(W-327,H-175,118,118,"Trim",22,Ink);
+            Mid(W-327,H-175,118,118,game.AutoBag ? "Mow + bag" : "Mow",game.AutoBag ? 18:22,Ink);
             Box(W-169,H-175,118,118,pull ? Milk : Alpha(Mint,.81f),59);
-            Mid(W-169,H-175,118,118,"Pull",22,Ink);
+            Mid(W-169,H-175,118,118,"Collect",21,Ink);
         }
         void TouchInput()
         {

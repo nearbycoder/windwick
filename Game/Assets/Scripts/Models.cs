@@ -8,7 +8,7 @@ namespace Windwick
     public static class Models
     {
         static readonly Dictionary<string,Mesh> meshes = new Dictionary<string,Mesh>();
-        public static Material Coast, Enamel, Sky, Sea, Glow;
+        public static Material Coast, Enamel, Lawn, Sky, Sea, Glow;
         public static Material Surface(string name) => new Material(Resources.Load<Shader>("Light/"+name));
         public static Mesh Get(string id) => meshes[id];
 
@@ -42,8 +42,15 @@ namespace Windwick
                     mesh.RecalculateBounds(); meshes.Add(id,mesh);
                 }
             }
+            var fields=new Texture2D(512,512,TextureFormat.RGBA32,true,true) {
+                name="Wind and wear", filterMode=FilterMode.Trilinear, wrapMode=TextureWrapMode.Repeat
+            };
+            fields.SetPixelData(Resources.Load<TextAsset>("Light/SurfaceFields").bytes,0);
+            fields.Apply(true,true);
+            Shader.SetGlobalTexture("_Fields",fields);
             Coast=Surface("Coast");
             Coast.enableInstancing=SystemInfo.supportsInstancing;
+            Lawn=Surface("Coast"); Lawn.SetFloat("_Lawn",1);
             Enamel=Surface("Coast"); Enamel.SetFloat("_Tool",1);
             Sky=Surface("Sky"); Sea=Surface("Sea"); Glow=Surface("Glow");
         }

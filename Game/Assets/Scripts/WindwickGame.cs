@@ -6,26 +6,23 @@ namespace Windwick
 {
     public sealed partial class WindwickGame : MonoBehaviour
     {
-        enum Page { Title, Field, Workshop, Chart, Pause, Reset, Arrival }
+        enum Page { Title, Field, Workshop, Bagging, Inspect, Chart, Pause, Reset, Arrival }
         const string Slot="windwick.v1";
         Voyage game;
         Harbor harbor;
         Archipelago sea;
-        Camera view, hand;
-        Transform rig, head;
+        Camera view;
         Page page;
         bool hasJourney, eco, steady, captured, useTouch, survey;
+        bool raised;
+        float lift;
         bool trim, pull, sendAction, useAction, suppress, moving;
-        int headID=-1;
-        float pitch, yaw, accumulator, simClock, step, motor, spin, saveClock, noticeTime;
+        float pitch, yaw, accumulator, simClock, step, saveClock, noticeTime;
         float sensitivity, toastFlash;
         string notice="";
         Vector3 velocity;
-        float Reach => Mathf.Clamp(1.55f/Mathf.Tan(Mathf.Max(3,pitch)*Mathf.Deg2Rad),.28f,1.48f);
         bool Playing => page==Page.Field;
         bool Pointer => !useTouch && Playing && !survey;
-        static readonly string[] Attachments={"comb","reel","crown","turbine","rake","auger","magnet","prism","jet","star"};
-        static readonly int[] SpecialIDs={4,5,4,7,6,8,5,7,9};
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Launch() => new GameObject("Windwick").AddComponent<WindwickGame>();
 
@@ -35,6 +32,7 @@ namespace Windwick
             useTouch=Application.isMobilePlatform || (Input.touchSupported && !Input.mousePresent);
             eco=PlayerPrefs.GetInt("light",useTouch ? 1:0)!=0;
             steady=PlayerPrefs.GetInt("steady",0)!=0;
+            raised=!survey && PlayerPrefs.GetInt("deckView",0)!=0;
             sensitivity=PlayerPrefs.GetFloat("look",1);
             Application.targetFrameRate=useTouch ? 60 : 120;
             Application.runInBackground=survey;
@@ -49,11 +47,6 @@ namespace Windwick
             view.tag="MainCamera";
             view.nearClipPlane=.052f; view.farClipPlane=265; view.fieldOfView=67;
             view.cullingMask=~(1<<8);
-            hand=new GameObject("Tool camera").AddComponent<Camera>();
-            hand.transform.SetParent(view.transform,false);
-            hand.clearFlags=CameraClearFlags.Depth; hand.cullingMask=1<<8;
-            hand.nearClipPlane=.04f; hand.farClipPlane=4; hand.depth=2; hand.fieldOfView=62;
-            rig=Place(hand.transform,"rig",Vector3.zero,1,0,Enamel,false);
             AssembleRig();
             sea=new Archipelago();
             var saved=survey ? null : Voyage.Load(PlayerPrefs.GetString(Slot,""));
@@ -72,7 +65,9 @@ namespace Windwick
             harbor=new Harbor(game,eco);
             sea.Anchor(game); guide=null;
             game.Notice=Notify;
-            yaw=game.Heading; pitch=17;
+            yaw=game.Heading; pitch=25;
+            drivePosition=new Vector3(game.X,0,game.Z); driveYaw=yaw;
+            fillLevel=(float)game.Bag/game.Capacity;
             accumulator=0; velocity=Vector3.zero;
             motor=step=noticeTime=0;
 
@@ -80,20 +75,21 @@ namespace Windwick
         void Show(Page next)
         {
             page=next; captured=Pointer;
+            table.gameObject.SetActive(next==Page.Inspect);
+            view.clearFlags=next==Page.Inspect ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox;
+            view.backgroundColor=RGB("102e39");
             Cursor.lockState=captured ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible=!captured;
-            hand.enabled=page!=Page.Title && page!=Page.Arrival && page!=Page.Reset;
             suppress=true;
             useAction=sendAction=false;
             fingerMove=fingerAim=-1; pad=Vector2.zero;
             bool map=next==Page.Chart;
-            hand.enabled &= !map && !game.Afloat;
             view.orthographic=map;
             view.cullingMask=map ? ~((1<<8)|(1<<9)) : ~(1<<8);
             Shader.SetGlobalFloat("_Overview",map ? 1 : 0);
             QualitySettings.shadowDistance=map ? 210 : 46;
             if(map) { worldMap=game.Afloat; OpenMap(); }
-            view.farClipPlane=map ? 3000 : 340;
+            view.farClipPlane=map ? 3000 : next==Page.Inspect ? 14 : 340;
             if(next==Page.Pause || next==Page.Arrival) Save();
         }
         void Save()
@@ -108,6 +104,7 @@ namespace Windwick
             PlayerPrefs.SetString(Slot,data);
             PlayerPrefs.SetInt("light",eco?1:0);
             PlayerPrefs.SetInt("steady",steady?1:0);
+            PlayerPrefs.SetInt("deckView",raised?1:0);
             PlayerPrefs.SetFloat("look",sensitivity);
             PlayerPrefs.Save(); saveClock=0;
         }
@@ -148,7 +145,7 @@ namespace Windwick
                     }
                     bool lit=game.Lit;
                     velocity=Vector3.MoveTowards(velocity,dir,Voyage.Tick*13);
-                    game.Step(new Controls{X=velocity.x,Z=velocity.z,Heading=yaw,Reach=Reach,Trim=trim,Pull=pull,
+                    game.Step(new Controls{X=velocity.x,Z=velocity.z,Heading=yaw,Trim=trim,Pull=pull,
                         Run=Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) || (useTouch && axes.magnitude>.89f),
                         Interact=useAction,Send=sendAction});
                     useAction=sendAction=false;
@@ -163,20 +160,23 @@ namespace Windwick
             bool world=page==Page.Chart && worldMap;
             Shader.SetGlobalFloat("_Atlas",world ? 1 : 0);
             sea.Draw(simClock,page==Page.Chart,world);
-            Vector3 nozzle=hand.enabled ? view.ViewportToWorldPoint(hand.WorldToViewportPoint(Intake)) : rig.position;
-            harbor.Animate(simClock,dt,view,nozzle,world);
+            AnimateRig(dt);
+            harbor.Animate(simClock,dt,view,rig,world);
         }
         void ReadInput(float dt)
         {
             if(page==Page.Title && Input.GetKeyDown(KeyCode.Return)) { StartVoyage(); return; }
             if(Input.GetKeyDown(KeyCode.Escape))
             {
-                if(Playing) Show(Page.Pause);
+                if(page==Page.Inspect || page==Page.Bagging) Show(Page.Workshop);
+                else if(Playing) Show(Page.Pause);
                 else if(page==Page.Pause || page==Page.Chart || page==Page.Workshop) Show(Page.Field);
                 else if(page==Page.Reset) Show(Page.Title);
                 return;
             }
-            if((Playing || page==Page.Workshop) && (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.B)))
+            if(page==Page.Inspect) { Orbit(dt); return; }
+            if(page==Page.Workshop && Input.GetKeyDown(KeyCode.V)) { Inspect(); return; }
+            if((Playing || page==Page.Workshop || page==Page.Bagging) && (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.B)))
             { Show(Playing ? Page.Workshop : Page.Field); return; }
             if((Playing || page==Page.Chart) && Input.GetKeyDown(KeyCode.M))
             { Show(Playing ? Page.Chart : Page.Field); return; }
@@ -195,6 +195,11 @@ namespace Windwick
             {
                 if(Input.GetKeyDown(KeyCode.E)) DockAction();
                 return;
+            }
+            if(Input.GetKeyDown(KeyCode.C)) raised=!raised;
+            if(Input.GetKeyDown(KeyCode.T) && game.Bagger>0)
+            {
+                game.ToggleBagger(); Notify(game.AutoBag ? "Auto-bag on" : "Auto-bag off"); Save();
             }
             if(!suppress)
             {
@@ -221,7 +226,7 @@ namespace Windwick
             if(Input.GetKeyDown(KeyCode.Q))
             {
                 if(game.Level(Module.Bee)<2) Notify("Fit the Bee courier at the workshop");
-                else if(game.Bag==0) Notify("Your satchel is empty");
+                else if(game.Bag==0) Notify("Your catcher is empty");
                 else sendAction=true;
             }
         }
@@ -230,7 +235,7 @@ namespace Windwick
         {
             if(game.Port==0) { Notify("Special tools arrive at Thistle Sound"); return; }
             game.ChangeTool();
-            Notify(game.Special ? Route.Specialty[game.Region]+"    /    One-pass reeds" : "Wide cutter fitted");
+            Notify(game.Special ? Route.Specialty[game.Region]+"    /    One-pass reeds" : "Wide deck fitted");
         }
         void FieldPost()
         {
@@ -240,6 +245,7 @@ namespace Windwick
         void PositionCamera(float dt)
         {
             if(page==Page.Chart) { MapCamera(dt); return; }
+            if(page==Page.Inspect) { ShowroomCamera(); return; }
             var tr=view.transform;
             if(page==Page.Title || page==Page.Reset)
             {
@@ -259,10 +265,16 @@ namespace Windwick
             if(game.Afloat) { ChaseBoat(dt); return; }
             view.fieldOfView=Mathf.Lerp(67,steady ? 67 : game.Gust>0 ? 71:67,.85f);
             if(moving) step+=dt*9.8f;
-            float bob=steady ? 0 : Mathf.Sin(step)*.021f;
-            tr.position=new Vector3(game.X,1.54f+bob,game.Z);
-            tr.rotation=Quaternion.Euler(pitch,yaw,0);
-            AnimateRig(dt,bob);
+            float bob=steady ? 0 : Mathf.Sin(step)*.012f;
+            Vector3 forward=Quaternion.Euler(0,yaw,0)*Vector3.forward;
+            bool chase=raised && MowerClear(forward);
+            lift=Mathf.MoveTowards(lift,chase ? 1 : 0,dt*3.4f);
+            float high=Mathf.SmoothStep(0,1,lift);
+            // Clear the operator's head before pulling the camera back.
+            tr.position=new Vector3(game.X,1.52f+bob*(1-high)+2.94f*Mathf.SmoothStep(0,1,lift*1.32f),game.Z)
+                -forward*(3.60f*Mathf.SmoothStep(0,1,(lift-.21f)/.79f))
+                +Vector3.Cross(Vector3.up,forward)*(1.65f*high);
+            tr.rotation=Quaternion.Euler(Mathf.Lerp(pitch,Mathf.Clamp(46+(pitch-25)*.53f,27,65),high),yaw-18*high,0);
         }
     }
 }

@@ -26,7 +26,7 @@ namespace Windwick
             mesh.name=Route.Ports[p]+" coast";
             var v=mesh.vertices;
             var colors=mesh.colors32;
-            var tint=RGB(new[]{"84b848","48b38d","a0c563","55989b","8aa354","92cbc6","c3b662","8c8059","bdad4d"}[p/6]);
+            var tint=RGB(new[]{"7e9c51","629778","a0c563","55989b","8aa354","92cbc6","c3b662","8c8059","bdad4d"}[p/6]);
             for(int i=0;i<v.Length;i++)
             {
                 float x=v[i].x,z=v[i].z,r=Mathf.Sqrt(x*x+z*z);
@@ -77,10 +77,13 @@ namespace Windwick
             var house=Landmarks(root,i,out var mill,false);
             if(i<6) Place(mill,"sails",new Vector3(0,6.75f,-2.17f),1,0,null,false);
             lanterns[i]=Place(house,"orb",new Vector3(-1.65f,12.15f,.48f),3,0,Glow,false);
-            Place(root,"press",new Vector3(Voyage.PressX,0,Voyage.PressZ-c.Mid),1,-122,null,false);
+            var press=new Vector3(Voyage.PressX,.038f,Voyage.PressZ-c.Mid);
+            Place(root,"press",press,1,-122,Enamel,false);
+            Place(root,"yardPad",press-Vector3.up*.038f,1,58,null,false);
+            Place(root,"baleRack",new Vector3(-6.4f,0,-3.94f-c.Mid),1,58,null,false);
             for(int j=0;j<6;j++)
                 Place(root,"paver",new Vector3(0,-.032f,-4.35f-.84f*j-c.Mid),1,0,null,false);
-            Place(root,"flag",new Vector3(Voyage.PressX-1.4f,0,Voyage.PressZ-.42f-c.Mid),1.8f,-35,null,false);
+            Place(root,"flag",new Vector3(Voyage.PressX-1.0f,0,Voyage.PressZ+.99f-c.Mid),1.34f,-35,null,false);
         }
         int nearPort=-1;
         Transform preview;
