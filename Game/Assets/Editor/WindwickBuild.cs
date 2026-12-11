@@ -17,9 +17,9 @@ public static class WindwickBuild
         var appIcon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Icons/bee.png");
         if (appIcon) PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { appIcon }, IconKind.Any);
         PlayerSettings.productName = "Windwick";
-        PlayerSettings.bundleVersion = "0.2.0";
-        PlayerSettings.Android.bundleVersionCode = 2;
-        PlayerSettings.iOS.buildNumber = "2";
+        PlayerSettings.bundleVersion = "0.3.0";
+        PlayerSettings.Android.bundleVersionCode = 3;
+        PlayerSettings.iOS.buildNumber = "3";
         PlayerSettings.WebGL.template = "PROJECT:Windwick";
         PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android,ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;

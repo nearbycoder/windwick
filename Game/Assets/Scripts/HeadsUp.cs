@@ -103,7 +103,13 @@ namespace Windwick
             Image(badges[1],36,bagY+10,33);
             FloatText(89,bagY+1,211,29,$"{game.Bag:N0} / {game.Capacity:N0}",19,f>=1 ? Gold : White);
             string device=game.Special && (!pull || trim) ? Route.Specialty[game.Region] : game.Item(pull&&!trim ? Module.Fan : Module.Head);
-            FloatText(90,bagY+26,222,23,game.Transit>0 ? "Bumble in flight" : game.AutoBag ? "Auto-bag on" : device,15,Soft);
+            FloatText(90,bagY+26,222,23,game.Transit>0 ? $"Bumble   {game.InFlight:N0}   ·   {game.Transit:0.0}s" : game.AutoBag ? "Auto-bag on" : device,15,Soft);
+            if(game.Bag>0) {
+                Image(mark,90,bagY+54,18);
+                FloatText(114,bagY+49,200,26,$"{game.BagWorth:N0}"+(f>=1 ? "   incl. bonus" : " on board"),15,Gold);
+            }
+            if(pace || tapTools) FloatText(W-290,useTouch ? 115:82,260,25,(pace ? "Row pace" : "")+
+                (pace && tapTools ? "    ·    " : "")+(tapTools ? (trim && pull ? "Mow + collect" : trim ? "Mowing" : pull ? "Collecting" : "Tap tools") : ""),15,Accent,TextAnchor.MiddleRight);
             if(game.Gust>0)
             {
                 GUI.DrawTexture(new Rect(mid-108,-41,216,120),edge);
@@ -127,10 +133,17 @@ namespace Windwick
                 FloatText(mid-width*.5f,yy,width,35,notice,17,Gold,TextAnchor.MiddleCenter);
                 GUI.color=Color.white;
             }
-            if(game.Lit && !game.NearDock) Waypoint(new Vector3(0,1.9f,Coastline.Pier),"Boat",Gold);
+            if(focusBed>=0 && game.Bag<game.Capacity) {
+                string job=game.State(focusBed)==Bed.Loose ? "Collect" : System.Array.IndexOf(game.Pins,focusBed)>=0 ? "Contact" :
+                    game.NeedsType ? "Crop" : "Mow";
+                Waypoint(new Vector3(game.BedX(focusBed),1.32f,game.BedZ(focusBed)),job,Accent);
+            }
+            else if(game.Bag==game.Capacity && game.Level(Module.Bee)<2 && !game.NearPress)
+                Waypoint(new Vector3(Voyage.PressX,2.68f,Voyage.PressZ),"Press",Gold);
+            else if(game.Lit && !game.NearDock) Waypoint(new Vector3(0,1.9f,Coastline.Pier),"Boat",Gold);
             else if(!game.Lit && game.Ready && !game.NearLight) Waypoint(new Vector3(0,3.14f,game.LampZ),"Relay",Mint);
             else if(!game.Ready && !game.NearPress && game.Bag>0 && game.Level(Module.Bee)<2 &&
-                (f>.68f || game.Sold==0 && game.Bag>=32 || game.Sold+game.Bag>=game.Goal))
+                (f>.68f || game.Sold==0 && game.Bag>=32 || game.Sold+game.Packed>=game.Goal))
                 Waypoint(new Vector3(Voyage.PressX,2.68f,Voyage.PressZ),"Press",Gold);
             else if(game.Contacts<game.Pins.Length && game.Cut>game.Goal*.7f)
             {
@@ -148,24 +161,25 @@ namespace Windwick
         string Hint()
         {
             if(game.NearDock) return useTouch ? "Tap Board to set sail" : "E    Board motorboat     ·     M    Map";
+            if(focusBed>=0 && game.Bag<game.Capacity) return "";
+            if(game.Bag>=game.Capacity && game.Level(Module.Bee)<2) return "Catcher full    ·    Walk to the press";
             if(game.Lit) return "Relay lit    ·    Board your boat at the south pier";
             if(game.HarvestReady && !game.Equipped)
                 return $"Workshop    /    {Voyage.Modules[game.Shortfall]} rank {game.Required((Module)game.Shortfall)} required";
             if(game.Ready) return game.NearLight ? useTouch ? "Tap Light" : "E   Light the relay" : "";
             if(game.Transit>0) return "";
-            if(game.Bag>=game.Capacity && game.Level(Module.Bee)<2) return "Catcher full    ·    Walk to the press";
             if(game.NearPress && game.Cash>0 && game.Ranks<3) return useTouch ? "Shop   ·   Fit an upgrade" : "E   Open workshop";
-            if(game.Sold+game.Bag>=game.Goal && game.NeedsType) return game.Variety==1 ? "Map   ·   Harvest the teal patches" : "Map   ·   Harvest the gold patches";
-            if(game.Sold+game.Bag>=game.Goal && game.Contacts<game.Pins.Length) return "Collect beneath the brass rings";
-            if(game.Bag>0 && (game.Sold<game.Goal && game.Sold+game.Bag>=game.Goal || game.SpecialtySold<game.Quota && !game.NeedsType))
+            if(game.Sold+game.Packed>=game.Goal && game.NeedsType) return game.Variety==1 ? "Map   ·   Harvest the teal patches" : "Map   ·   Harvest the gold patches";
+            if(game.Sold+game.Packed>=game.Goal && game.Contacts<game.Pins.Length) return "Collect beneath the brass rings";
+            if(game.Bag>0 && (game.Sold<game.Goal && game.Sold+game.Packed>=game.Goal || game.SpecialtySold<game.Quota && !game.NeedsType))
                 return game.Level(Module.Bee)>=2 ? useTouch ? "Send your load" : "Q   Send your load" : "Take the last load to the press";
             if(game.Port>0 && game.Cut<180 && !game.Special)
                 return (useTouch ? "Tool" : "R")+"   Try the "+Route.Specialty[game.Region];
-            if(game.Cut==0 && game.Port==0) return useTouch ? "Drag to move and look    ·    Hold Mow" : "WASD   Move       Left click   Mow";
-            if(!game.AutoBag && game.Sold==0 && game.Bag==0 && game.Port==0) return useTouch ? "Hold Collect to pick up clippings" : "Hold right click to collect";
+            if(game.Cut==0 && game.Port==0) return useTouch ? "Drag to move and look    ·    "+(tapTools ? "Tap" : "Hold")+" Mow" : "WASD   Move       Left click   Mow";
+            if(!game.AutoBag && game.Sold==0 && game.Bag==0 && game.Port==0) return (tapTools ? "Tap " : "Hold ")+(useTouch ? "Collect to pick up clippings" : "right click to collect");
             if(game.Sold==0 && game.Bag>=32 && game.Level(Module.Bee)<2) return "Walk to the press to sell";
             if(game.Cash>=80 && game.Level(Module.Head)==0) return useTouch ? "Shop    ·    Fit a reel mower" : "Tab   Fit a reel mower";
-            if(!game.AutoBag && game.Time<27 && game.Bag>0 && !useTouch) return "Hold both buttons to cut and collect";
+            if(!game.AutoBag && game.Time<27 && game.Bag>0 && !useTouch) return tapTools ? "Tap each button to start or stop" : "Hold both buttons to cut and collect";
             return "";
         }
         void Waypoint(Vector3 point,string title,Color c)

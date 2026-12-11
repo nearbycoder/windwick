@@ -5,7 +5,7 @@ namespace Windwick
 {
     public sealed partial class WindwickGame
     {
-        bool worldMap;
+        bool worldMap,braking;
         Fairway guide;
         Vector3 plottedFrom;
         int guideStep;
@@ -21,6 +21,8 @@ namespace Windwick
             while(guideStep+1<guide.Count && (GuidePoint(guideStep)-boat).sqrMagnitude<11*11) guideStep++;
         }
         Vector3 GuidePoint(int i) => sea.At(guide.X[i],guide.Z[i]);
+        float CourseLength() => guide.Remaining(game.Afloat ? game.BoatX : game.Coast.CX,
+            game.Afloat ? game.BoatZ : game.Coast.DockZ,guideStep);
         void CourseLine()
         {
             Plot();
@@ -68,14 +70,11 @@ namespace Windwick
             EdgeFade(-4,-4,465,223);
             int p=game.Destination;
             int dock=game.Dock;
-            var coast=Coastline.At(p);
-            var target=sea.At(coast.CX,coast.DockZ);
-            Vector3 delta=target-sea.Boat;
             Plot();
             Vector3 course=GuidePoint(guideStep)-sea.Boat;
             float bearing=Mathf.DeltaAngle(yaw,Mathf.Atan2(course.x,course.z)*Mathf.Rad2Deg);
             FloatText(28,14,380,38,Route.Ports[p],25,White);
-            FloatText(29,53,342,26,$"{Mathf.RoundToInt(delta.magnitude)} m    ·    {game.Lights} / 54 lit",17,Accent);
+            FloatText(29,53,342,26,$"{Mathf.RoundToInt(CourseLength())} m    ·    {game.Lights} / 54 lit",17,Accent);
             FloatText(29,84,310,31,$"{Mathf.Abs(game.Speed)*3.6f:0} km/h    ·    {Mathf.RoundToInt(game.Course):000}°",17,White);
             if(dock!=p)
             {
@@ -92,7 +91,7 @@ namespace Windwick
             if(!useTouch)
             {
                 GUI.DrawTexture(new Rect(W*.5f-446,H-86,892,100),edge);
-                FloatText(0,H-62,W,43,"W / S   Throttle      A / D   Steer      Shift   Boost      M   World map      Tab   Shop",17,White,TextAnchor.MiddleCenter);
+                FloatText(0,H-62,W,43,"W / S   Throttle     A / D   Steer     Shift   Boost     Space   Brake     M   Map     Tab   Shop",17,White,TextAnchor.MiddleCenter);
             }
             else
             {
@@ -102,7 +101,9 @@ namespace Windwick
                 if(Button(W-306,36,85,45,"Pause",false,true,16)) Show(Page.Pause);
                 if(Button(W-211,36,85,45,"Shop",false,true,16)) Show(Page.Workshop);
                 if(Button(W-116,36,85,45,"Map",false,true,16)) Show(Page.Chart);
-                if(dock>=0 && Button(W-239,H-159,188,64,"Dock",true)) DockAction();
+                Box(W-154,H-151,104,104,braking ? Gold : Alpha(Night,.78f),52);
+                Mid(W-154,H-151,104,104,"Brake",20,braking ? Night : White);
+                if(dock>=0 && Button(W-364,H-132,179,64,"Dock",true)) DockAction();
             }
         }
         void OceanCamera()
@@ -125,36 +126,38 @@ namespace Windwick
                 var c=Coastline.At(i);
                 var location=sea.At(c.CX,c.CZ);
                 Vector2 pt=Project(location.x,1,location.z);
-                float x=pt.x,y=pt.y+(i==game.Port ? -19 : 17);
+                float x=pt.x,y=pt.y+(i==game.Port ? -19 : 17),hitY=pt.y+(i==game.Port ? -33 : -16);
                 Color tint=game.Powered(i) ? Accent : game.Visited(i) ? Gold : White;
-                bool selected=game.Destination==i, over=Hover(x-21,y-34,42,51);
+                bool selected=game.Destination==i, over=Hover(x-21,hitY,42,50);
                 if(selected || over || game.Powered(i)) Box(x-15,y-13,30,26,selected?Gold:over?White:Accent,14);
                 Box(x-13,y-11,26,22,Panel,13);
                 Mid(x-13,y-11,26,22,(i+1).ToString(),13,tint);
-                if(Hit(x-21,y-34,42,51)) game.MarkPort(i);
+                if(Hit(x-21,hitY,42,50)) game.MarkPort(i);
             }
             var boat=sea.Boat;
             Vector2 marker=Project(boat.x,1,boat.z);
             Box(marker.x-7,marker.y-7,14,14,White,9);
             Box(marker.x-5,marker.y-5,10,10,Red,7);
             int p=game.Destination;
-            var port=Coastline.At(p);
-            float miles=(boat-sea.At(port.CX,port.DockZ)).magnitude;
+            float metres=CourseLength();
             Sheet(side,sy,266,405);
             Text(side+20,sy+17,190,33,"Destination",20,White);
             if(Close(side+215,sy+17)) { Show(Page.Field); return; }
             Text(side+20,sy+69,226,37,Route.Ports[p],Route.Ports[p].Length>=14 ? 21:25,Gold);
-            Text(side+20,sy+108,220,25,Route.Districts[p/6]+"   ·   "+Mathf.RoundToInt(miles)+" m",16,Soft);
-            Text(side+20,sy+140,220,26,game.Powered(p) ? "Beacon lit" : game.Visited(p) ? "In progress" : "Unvisited",16,Accent);
+            Text(side+20,sy+108,220,25,Route.Districts[p/6]+"   ·   "+Mathf.RoundToInt(metres)+" m",16,Soft);
+            Text(side+20,sy+140,220,26,game.CleanSweep(p) ? "Clean sweep earned" : game.Powered(p) ? "Beacon lit" : game.Visited(p) ? "In progress" : "Unvisited",16,Accent);
             Box(side+20,sy+184,226,1,Hair);
-            Text(side+20,sy+199,223,87,game.Afloat ? "Steer toward the marker. Approach the pier on the south side of each island." :
-                "Board at the south pier. Your tools and tokens travel with you.",16,White,false,TextAnchor.UpperLeft,true);
+            int sold=game.PressedAt(p),goal=Route.Goal(p);
+            Text(side+20,sy+192,225,25,$"Lamp fuel    {sold:N0} / {goal:N0}",15,White);
+            Progress(side+20,sy+222,226,4,(float)sold/goal,Gold);
+            Text(side+20,sy+232,225,43,game.Afloat ? "Follow the course to the south pier." :
+                "Board at your south pier to set sail.",15,Soft,false,TextAnchor.UpperLeft,true);
             if(Button(side+20,sy+287,226,40,game.Afloat ? "Back to boat" : "Island map",true,true,17))
             {
                 if(game.Afloat) Show(Page.Field);
                 else { worldMap=false; OpenMap(); }
             }
-            if(Button(side+20,sy+339,226,40,"Next unlit island",false,!game.Won,16)) game.MarkPort(game.NextPort);
+            if(Button(side+20,sy+339,226,40,"Next unlit island",false,!game.Won,16)) game.CycleDestination();
             Box(33,H-48,12,12,Red,6);
             FloatText(53,H-58,274,32,"Boat",16,White);
         }

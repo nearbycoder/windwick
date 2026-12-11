@@ -165,8 +165,12 @@ namespace Windwick
             float x=(W-816)*.5f,y=(H-546)*.5f;
             Sheet(x,y,816,546);
             Text(x+29,y+14,350,48,"Workshop",29,White);
-            Text(x+29,y+58,654,25,game.Equipped ? "All required ranks fitted. Spend spare tokens on your next upgrades." :
+            Text(x+29,y+58,740,25,game.Equipped ? "Beacon equipment ready. Pick a rank or inspect your mower." :
                 "Fit the ranks marked in gold to power this beacon.",16,Soft,false);
+            if(!game.Equipped && game.RefitCost>game.Price((Module)game.Shortfall)) {
+                int quote=game.RefitCost;
+                if(Button(x+534,y+56,254,33,$"Fit all required   ·   {quote:N0}",false,game.Cash>=quote,15) && game.Refit()) Save();
+            }
             if(Button(x+217,y+22,154,34,"Inspect mower",false,true,16)) { Inspect(); return; }
             if(Button(x+383,y+22,165,34,"Bagging add-ons",false,true,16)) { Show(Page.Bagging); return; }
             if(game.BaggerAvailable && game.Cash>=game.BaggerPrice) Box(x+534,y+20,9,9,Gold,5);
@@ -194,7 +198,7 @@ namespace Windwick
                     bool refund=game.CanRefund(id);
                     Mid(x+557,yy+13,78,39,"Refund",14,refund ? Soft : Alpha(Soft,.4f),false);
                     if(Hover(x+557,yy+13,78,39)) details=refund ? "Return one spare rank for its full token price." : "This rank is in use by a delivery, your bag or another beacon.";
-                    if(refund && Hit(x+557,yy+13,78,39)) { game.Refund(id); Save(); }
+                    if(refund && Hit(x+557,yy+13,78,39)) { game.Refund(id); Save(); return; }
                 }
                 float bx=x+646;
                 bool hot=afford && Hover(bx,yy+11,143,43);
@@ -203,22 +207,22 @@ namespace Windwick
                 Text(bx+13,yy+12,33,41,"Fit",15,afford?Ink:Alpha(Soft,.62f));
                 Image(mark,bx+43,yy+22,21);
                 Text(bx+64,yy+12,68,41,price.ToString("N0"),15,afford?Ink:Soft,true,TextAnchor.MiddleCenter);
-                if(afford && Hit(bx,yy+9,143,47) && game.Buy(id)) Save();
+                if(afford && Hit(bx,yy+9,143,47) && game.Buy(id)) { Save(); return; }
             }
             Box(x+27,y+486,762,1,Hair);
             Mid(x+19,y+495,778,38,details,15,Pale,false);
         }
         void Pause()
         {
-            float x=W*.5f-320,y=H*.5f-230;
-            Sheet(x,y,640,460);
+            float x=W*.5f-320,y=H*.5f-257;
+            Sheet(x,y,640,514);
             Text(x+32,y+17,320,48,"Logbook",29,White);
             Text(x+353,y+20,256,40,"Progress saved",15,Accent,true,TextAnchor.MiddleRight);
             Text(x+33,y+79,575,81,Route.Stories[game.Region],17,Soft,false,TextAnchor.UpperLeft,true);
             Box(x+32,y+163,576,1,Hair);
             Text(x+34,y+177,575,68,game.Afloat ?
                 (useTouch ? "Drive with the stick. Tap Map to set a destination and Dock at a pier." : "W / S   Throttle and reverse      A / D   Steer      Shift   Boost\nE   Dock at any pier      M   Choose destination      Tab   Upgrade") : useTouch ? "Drag left to move and right to look. Mow and collect beneath brass rings. Return to the press to earn tokens." :
-                "WASD   Walk      Shift   Run      Space   Mow      F   Collect      E   Use\nR   Attachment      Q   Courier      G   Field press      H   Hide HUD",
+                "WASD  Walk    Shift  Run    Space  Mow    F  Collect    E  Use    C  View\nZ  Row pace    N  Track    T  Auto-bag    R  Tool    Q  Send    G  Press",
                 16,White,true,TextAnchor.MiddleLeft,true);
             Box(x+32,y+258,576,1,Hair);
             Text(x+34,y+275,220,34,$"Look speed    {sensitivity:0.0}x",17,Pale);
@@ -232,9 +236,13 @@ namespace Windwick
                 eco=!eco; QualitySettings.antiAliasing=eco ? 0 : 4;
                 harbor.Release(); harbor=new Harbor(game,eco);
             }
-            if(Button(x+34,y+391,189,45,"Resume",true,true,18)) { Save(); Show(Page.Field); }
-            if(Button(x+237,y+391,179,45,raised ? "Lower view" : "Raise view",false,true,17)) raised=!raised;
-            if(Button(x+430,y+391,174,45,"Save & leave",false,true,17)) { Save(); Show(Page.Title); }
+            Text(x+34,y+371,160,37,"Tool buttons",17,Pale);
+            if(Button(x+218,y+371,84,37,tapTools ? "Tap":"Hold",false,true,16)) tapTools=!tapTools;
+            Text(x+375,y+371,126,37,"Row pace",17,Pale);
+            if(Button(x+504,y+371,100,37,pace ? "On" : "Off",false,true,16)) pace=!pace;
+            if(Button(x+34,y+445,189,45,"Resume",true,true,18)) { Save(); Show(Page.Field); }
+            if(Button(x+237,y+445,179,45,raised ? "Lower view" : "Raise view",false,true,17)) raised=!raised;
+            if(Button(x+430,y+445,174,45,"Save & leave",false,true,17)) { Save(); Show(Page.Title); }
         }
         void ResetPanel()
         {
@@ -245,7 +253,7 @@ namespace Windwick
             if(Button(x+34,y+205,283,60,"Keep current save",true)) Show(Page.Title);
             if(Button(x+337,y+205,292,60,"Start over"))
             {
-                game=new Voyage();
+                game=new Voyage(); lastSave=""; recovered=false;
                 PlayerPrefs.DeleteKey(Slot); PlayerPrefs.DeleteKey(Slot+".backup");
                 LoadPort(); StartVoyage();
             }
@@ -257,15 +265,17 @@ namespace Windwick
             FloatText(x,y,480,28,$"BEACON   {game.Lights} / {Voyage.Stages}      ·      SEASON   {game.Season+1}",15,Accent);
             FloatText(x,y+37,500,56,game.Won ? "The ferry is home" : game.Title+" shines",34,Milk);
             string ending=game.Won ? "All 54 lamps burn above the channel. The first boat back brings the night crew, the mail and a fresh bag of seed." :
-                Route.Stories[game.NextPort/Route.Legs];
+                Route.Dispatches[game.Port];
             Text(x+1,y+110,455,104,ending,19,Deep,true,TextAnchor.UpperLeft,true);
             Text(x,y+108,455,104,ending,19,White,true,TextAnchor.UpperLeft,true);
-            FloatText(x,y+214,473,39,$"{game.Sold:N0} cuttings pressed    ·    {game.Cut*100f/game.Count:0}% cut",18,Gold);
+            FloatText(x,y+214,520,39,game.Won ? $"{game.LifetimeSold:N0} pressed    ·    {game.Sweeps} clean sweeps" :
+                $"{game.Sold:N0} pressed    ·    Next stop    {Route.Ports[game.NextPort]}",18,Gold);
             if(Button(x,y+274,302,51,game.Won ? "Plant another season" : "Return to the meadow",true,true,19)) {
                 if(game.Won) NewSeason();
                 else { Show(Page.Field); yaw=180; pitch=13; game.MarkPort(game.NextPort); Notify("Your boat is at the south pier"); }
             }
             if(Button(x+318,y+274,109,51,"Title",false,true,17)) Show(Page.Title);
+            if(game.Won && Button(x,y+343,250,42,"Keep exploring",false,true,17)) Show(Page.Field);
         }
         void TouchHud()
         {
@@ -276,7 +286,7 @@ namespace Windwick
             if(game.Level(Module.Dynamo)>=2 && Button(W-360,H-335,130,59,"Press")) FieldPost();
             if(game.NearDock && Button(W-207,H-335,165,62,"Board",true)) DockAction();
             if(!game.Lit && game.NearLight && game.Ready && Button(W-207,H-335,165,62,"Light",true)) useAction=true;
-            if(game.Level(Module.Bee)>=2 && Button(W-211,H-259,163,59,"Send")) sendAction=true;
+            if(game.Level(Module.Bee)>=2 && Button(W-211,H-259,163,59,game.Transit>0 ? "In flight" : "Send",false,game.Transit==0 && game.Bag>0)) sendAction=true;
             var stick=fingerMove<0 ? new Vector2(157,H-184) : origin;
             Box(stick.x-71,stick.y-71,142,142,Alpha(Deep,.31f),71);
             Box(stick.x-32+pad.x*57,stick.y-32-pad.y*57,64,64,Alpha(Milk,.6f),32);
@@ -288,7 +298,8 @@ namespace Windwick
         void TouchInput()
         {
             if(scale<=0) return;
-            trim=pull=false;
+            braking=false;
+            if(!tapTools) trim=pull=false;
             Rect safe=Screen.safeArea;
             for(int i=0;i<Input.touchCount;i++)
             {
@@ -302,8 +313,14 @@ namespace Windwick
                 }
                 if(a.fingerId!=fingerMove && a.fingerId!=fingerAim)
                 {
+                    if(game.Afloat && pos.x>W-380 && pos.y>H-180)
+                    { braking|=(pos-new Vector2(W-102,H-99)).sqrMagnitude<64*64; continue; }
                     if(pos.x>W-345 && pos.y>H-185)
-                    { trim|=pos.x<W-180; pull|=pos.x>=W-180; continue; }
+                    {
+                        if(!tapTools) { trim|=pos.x<W-180; pull|=pos.x>=W-180; }
+                        else if(a.phase==TouchPhase.Began) { if(pos.x<W-180) trim=!trim; else pull=!pull; }
+                        continue;
+                    }
                     if(pos.y<231 || pos.x>W-375 && pos.y>H-348) continue;
                     if(a.phase==TouchPhase.Began)
                     {

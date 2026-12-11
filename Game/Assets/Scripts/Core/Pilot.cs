@@ -8,6 +8,7 @@ namespace Windwick
     {
         int target=-1, refresh;
         public int Purchases;
+        public bool FinishField;
         public void Equip(Voyage g)
         {
             if(g.Equipped && g.Cash>=g.BaggerPrice && g.FitBagger()) Purchases++;
@@ -16,7 +17,8 @@ namespace Windwick
         }
         int Find(Voyage g)
         {
-            if(g.Sold+g.Bag>=g.Goal)
+            if(FinishField) return g.FindPatch(false);
+            if(g.Sold+g.Packed>=g.Goal)
                 foreach(int pin in g.Pins) if(g.State(pin)<Bed.Packed) return pin;
             int x=(int)((g.X+g.Half)/Voyage.Pitch),z=(int)(g.Z/Voyage.Pitch);
             int nearest=-1;
@@ -40,11 +42,13 @@ namespace Windwick
         }
         public Controls Drive(Voyage g)
         {
+            bool ready=g.Ready && (!FinishField || g.Sold==g.Count);
             bool full=g.Bag==g.Capacity;
-            bool send=g.Bag>0 && (full || (g.Sold<g.Goal && g.Sold+g.Bag>=g.Goal) ||
+            bool send=g.Bag>0 && (full || (g.Sold<g.Goal && g.Sold+g.Packed>=g.Goal) ||
                 (g.SpecialtySold<g.Quota && !g.NeedsType));
             float tx, tz; bool mow=false;
-            if(g.Ready) { tx=0; tz=g.LampZ; }
+            if(FinishField) send=g.Bag>0 && (full || g.Sold+g.Packed==g.Count);
+            if(ready) { tx=0; tz=g.LampZ; }
             else if(send && g.Level(Module.Bee)<2)
             {
                 tx=Voyage.PressX; tz=Voyage.PressZ; target=-1;
@@ -61,7 +65,7 @@ namespace Windwick
             float x=tx-g.X,z=tz-g.Z;
             float dist=g.Distance(tx,tz);
             if(g.NearPress && g.Z<Voyage.PressZ+.1f && tz>=0) x=3;
-            if(g.NearLight && !g.Ready && g.Z>g.LampZ && tz<g.Length) x=4;
+            if(g.NearLight && !ready && g.Z>g.LampZ && tz<g.Length) x=4;
             float heading=(float)(Math.Atan2(x,z)*180/Math.PI);
             // A target underneath the handle requires backing up to align the deck.
             if(mow && dist<1.4f)
@@ -70,8 +74,8 @@ namespace Windwick
                 else { x=-x/dist; z=-z/dist; }
             }
             return new Controls {X=x,Z=z,Heading=heading,
-                Run=true,Trim=!g.Ready && !full,
-                Pull=!g.AutoBag || full || g.Ready,Send=send,Interact=g.Ready && g.NearLight};
+                Run=true,Trim=!ready && !full,
+                Pull=!g.AutoBag || full || ready,Send=send,Interact=ready && g.NearLight};
         }
     }
 }

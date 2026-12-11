@@ -14,7 +14,9 @@ namespace Windwick
         Camera view;
         Page page;
         bool hasJourney, eco, steady, captured, useTouch, survey;
-        bool raised;
+        bool raised, pace, tapTools, recovered;
+        string lastSave="";
+        int focusBed=-1;
         float lift;
         bool trim, pull, sendAction, useAction, suppress, moving;
         float pitch, yaw, accumulator, simClock, step, saveClock, noticeTime;
@@ -32,6 +34,8 @@ namespace Windwick
             useTouch=Application.isMobilePlatform || (Input.touchSupported && !Input.mousePresent);
             eco=PlayerPrefs.GetInt("light",useTouch ? 1:0)!=0;
             steady=PlayerPrefs.GetInt("steady",0)!=0;
+            pace=!survey && PlayerPrefs.GetInt("pace",0)!=0;
+            tapTools=!survey && PlayerPrefs.GetInt("tapTools",0)!=0;
             raised=!survey && PlayerPrefs.GetInt("deckView",0)!=0;
             sensitivity=PlayerPrefs.GetFloat("look",1);
             Application.targetFrameRate=useTouch ? 60 : 120;
@@ -49,8 +53,14 @@ namespace Windwick
             view.cullingMask=~(1<<8);
             AssembleRig();
             sea=new Archipelago();
-            var saved=survey ? null : Voyage.Load(PlayerPrefs.GetString(Slot,""));
-            if(saved==null && !survey) saved=Voyage.Load(PlayerPrefs.GetString(Slot+".backup",""));
+            lastSave=survey ? "" : PlayerPrefs.GetString(Slot,"");
+            var saved=Voyage.Load(lastSave);
+            if(saved==null && !survey) {
+                lastSave=PlayerPrefs.GetString(Slot+".backup","");
+                saved=Voyage.Load(lastSave);
+                recovered=saved!=null;
+                if(!recovered) lastSave="";
+            }
             hasJourney=saved!=null;
             game=saved??new Voyage();
             LoadPort();
@@ -63,7 +73,7 @@ namespace Windwick
         {
             harbor?.Release();
             harbor=new Harbor(game,eco);
-            sea.Anchor(game); guide=null;
+            sea.Anchor(game); guide=null; focusBed=-1;
             game.Notice=Notify;
             yaw=game.Heading; pitch=25;
             drivePosition=new Vector3(game.X,0,game.Z); driveYaw=yaw;
@@ -75,13 +85,14 @@ namespace Windwick
         void Show(Page next)
         {
             page=next; captured=Pointer;
+            if(!Playing) velocity=Vector3.zero;
             table.gameObject.SetActive(next==Page.Inspect);
             view.clearFlags=next==Page.Inspect ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox;
             view.backgroundColor=RGB("102e39");
             Cursor.lockState=captured ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible=!captured;
             suppress=true;
-            useAction=sendAction=false;
+            useAction=sendAction=trim=pull=braking=false;
             fingerMove=fingerAim=-1; pad=Vector2.zero;
             bool map=next==Page.Chart;
             view.orthographic=map;
@@ -95,13 +106,18 @@ namespace Windwick
         void Save()
         {
             if(survey || !hasJourney) return;
-            string old=PlayerPrefs.GetString(Slot,"");
+            // Only rotate in a save that was successfully loaded or written in
+            // this session. Re-reading every archived island stalls long journeys.
+            string old=lastSave;
             string data=game.Save();
             // Keep space for browser settings even on a fully charted voyage.
             // The live save always has priority over the rollback copy.
             if(data.Length+old.Length>950000) PlayerPrefs.DeleteKey(Slot+".backup");
-            else if(old!="" && Voyage.Load(old)!=null) PlayerPrefs.SetString(Slot+".backup",old);
+            else if(old!="" && old!=data) PlayerPrefs.SetString(Slot+".backup",old);
+            lastSave=data;
             PlayerPrefs.SetString(Slot,data);
+            PlayerPrefs.SetInt("pace",pace?1:0);
+            PlayerPrefs.SetInt("tapTools",tapTools?1:0);
             PlayerPrefs.SetInt("light",eco?1:0);
             PlayerPrefs.SetInt("steady",steady?1:0);
             PlayerPrefs.SetInt("deckView",raised?1:0);
@@ -116,6 +132,7 @@ namespace Windwick
         {
             hasJourney=true;
             Show(game.Won ? Page.Arrival : Page.Field);
+            if(recovered) { Notify("Recovered your previous save"); recovered=false; }
             Save();
         }
         void NewSeason()
@@ -140,22 +157,24 @@ namespace Windwick
                     accumulator-=Voyage.Tick;
                     if(game.Afloat)
                     {
-                        game.Helm(axes.x,axes.y,Input.GetKey(KeyCode.LeftShift) || useTouch && axes.y>.85f);
+                        game.Helm(axes.x,axes.y,Input.GetKey(KeyCode.LeftShift) || useTouch && axes.y>.85f,braking);
                         continue;
                     }
                     bool lit=game.Lit;
                     velocity=Vector3.MoveTowards(velocity,dir,Voyage.Tick*13);
-                    game.Step(new Controls{X=velocity.x,Z=velocity.z,Heading=yaw,Trim=trim,Pull=pull,
+                    game.Step(new Controls{X=velocity.x,Z=velocity.z,Heading=yaw,Trim=trim,Pull=pull,Pace=pace,
                         Run=Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) || (useTouch && axes.magnitude>.89f),
                         Interact=useAction,Send=sendAction});
                     useAction=sendAction=false;
                     if(!lit && game.Lit) Show(Page.Arrival);
                 }
+                if(focusBed>=0 && game.State(focusBed)>=Bed.Packed) focusBed=game.FindPatch(true);
                 saveClock+=dt;
                 if(saveClock>=12) Save();
             }
             if(Playing) { noticeTime-=dt; toastFlash-=dt; }
             else { trim=pull=moving=false; }
+            sea.Homecoming(page==Page.Arrival && game.Won,simClock,dt);
             PositionCamera(dt);
             bool world=page==Page.Chart && worldMap;
             Shader.SetGlobalFloat("_Atlas",world ? 1 : 0);
@@ -193,10 +212,13 @@ namespace Windwick
             #endif
             if(game.Afloat)
             {
+                braking=Input.GetKey(KeyCode.Space);
                 if(Input.GetKeyDown(KeyCode.E)) DockAction();
                 return;
             }
             if(Input.GetKeyDown(KeyCode.C)) raised=!raised;
+            if(Input.GetKeyDown(KeyCode.Z)) { pace=!pace; Notify(pace ? "Row pace on" : "Row pace off"); }
+            if(Input.GetKeyDown(KeyCode.N)) TrackPatch();
             if(Input.GetKeyDown(KeyCode.T) && game.Bagger>0)
             {
                 game.ToggleBagger(); Notify(game.AutoBag ? "Auto-bag on" : "Auto-bag off"); Save();
@@ -212,8 +234,13 @@ namespace Windwick
             }
             pitch=Mathf.Clamp(pitch,-70,79);
             if(suppress && !Input.GetMouseButton(0) && !Input.GetMouseButton(1)) suppress=false;
-            trim=!suppress && (Input.GetMouseButton(0) || Input.GetKey(KeyCode.Space));
-            pull=!suppress && (Input.GetMouseButton(1) || Input.GetKey(KeyCode.F));
+            if(tapTools) {
+                if(!suppress && (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space))) trim=!trim;
+                if(!suppress && (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.F))) pull=!pull;
+            } else {
+                trim=!suppress && (Input.GetMouseButton(0) || Input.GetKey(KeyCode.Space));
+                pull=!suppress && (Input.GetMouseButton(1) || Input.GetKey(KeyCode.F));
+            }
             if(Input.GetKeyDown(KeyCode.E))
             {
                 if(game.NearDock) DockAction();
@@ -225,12 +252,20 @@ namespace Windwick
             if(Input.GetKeyDown(KeyCode.G)) FieldPost();
             if(Input.GetKeyDown(KeyCode.Q))
             {
-                if(game.Level(Module.Bee)<2) Notify("Fit the Bee courier at the workshop");
+                if(game.Transit>0) Notify("Bumble is making a delivery");
+                else if(game.Level(Module.Bee)<2) Notify("Fit the Bee courier at the workshop");
                 else if(game.Bag==0) Notify("Your catcher is empty");
                 else sendAction=true;
             }
         }
 
+        void TrackPatch()
+        {
+            if(focusBed>=0) { focusBed=-1; Notify("Field marker off"); return; }
+            focusBed=game.FindPatch(true);
+            if(focusBed<0) Notify(game.Packed>0 ? "Deliver the last load" : "All cuttings delivered");
+            else Notify("Following the next patch");
+        }
         void SwitchAttachment()
         {
             if(game.Port==0) { Notify("Special tools arrive at Thistle Sound"); return; }
@@ -257,15 +292,23 @@ namespace Windwick
             }
             if(page==Page.Arrival)
             {
-                tr.position=new Vector3(-5,2.7f,game.Length-8);
-                tr.LookAt(new Vector3(-2,5.4f,game.Length+8));
+                if(game.Won)
+                {
+                    tr.position=sea.Packet+new Vector3(14,6.7f,-20);
+                    tr.LookAt(sea.Packet+new Vector3(-6.4f,3.28f,2));
+                    view.fieldOfView=46;
+                    return;
+                }
+                float tower=game.Coast.TowerX-1.65f;
+                tr.position=new Vector3(tower-8.2f,4.2f,game.Length-11.6f);
+                tr.LookAt(new Vector3(tower-6.4f,7.66f,game.Length+5));
                 view.fieldOfView=58;
                 return;
             }
             if(game.Afloat) { ChaseBoat(dt); return; }
             view.fieldOfView=Mathf.Lerp(67,steady ? 67 : game.Gust>0 ? 71:67,.85f);
             if(moving) step+=dt*9.8f;
-            float bob=steady ? 0 : Mathf.Sin(step)*.012f;
+            float bob=steady ? 0 : Mathf.Sin(step)*.012f*velocity.magnitude;
             Vector3 forward=Quaternion.Euler(0,yaw,0)*Vector3.forward;
             bool chase=raised && MowerClear(forward);
             lift=Mathf.MoveTowards(lift,chase ? 1 : 0,dt*3.4f);

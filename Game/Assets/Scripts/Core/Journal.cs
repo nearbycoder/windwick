@@ -14,19 +14,20 @@ namespace Windwick
             using(var writer=new BinaryWriter(stream))
             using(var hash=SHA256.Create())
             {
-                writer.Write(0x57494E36); writer.Write(Season); writer.Write(Port);
+                writer.Write(0x57494E37); writer.Write(Season); writer.Write(Port);
                 writer.Write(Ticks); writer.Write(LifetimeSold); writer.Write(Turnovers);
                 writer.Write(Cash); writer.Write(Lit);
                 foreach(int v in level) writer.Write(v);
                 writer.Write((byte)Bagger); writer.Write(AutoBag);
                 writer.Write(X); writer.Write(Z); writer.Write(Heading);
                 writer.Write(Gust); writer.Write(windCharge); writer.Write(Transit);
-                writer.Write(manifest);
+                writer.Write(manifest); writer.Write(flightCapacity);
+                writer.Write(clean); writer.Write((byte)Finish);
                 writer.Write(work); writer.Write(Special); writer.Write(PostUp);
                 writer.Write(PostX); writer.Write(PostZ); writer.Write(RoverX); writer.Write(RoverZ);
                 writer.Write(stroke); writer.Write(vacuum); writer.Write(bee); writer.Write(rover); writer.Write(active);
                 for(int i=0;i<Cells;i++) writer.Write(split[i] ? (byte)4 : (byte)field[i]);
-                for(int i=0;i<Bag;i++) writer.Write((ushort)cargo[i]);
+                for(int i=0;i<Packed;i++) writer.Write((ushort)cargo[i]);
                 writer.Write(signals); writer.Write(Destination); writer.Write(Afloat);
                 writer.Write(BoatX); writer.Write(BoatZ); writer.Write(Course); writer.Write(Speed);
                 foreach(var island in archive)
@@ -63,7 +64,7 @@ namespace Windwick
                     var digest=hash.ComputeHash(bytes,0,bytes.Length-32);
                     for(int i=0;i<32;i++) if(bytes[bytes.Length-32+i]!=digest[i]) return null;
                     int version=r.ReadInt32();
-                    if(version!=0x57494E35 && version!=0x57494E36) return null;
+                    if(version<0x57494E35 || version>0x57494E37) return null;
                     var g=new Voyage {Season=r.ReadInt32()};
                     int p=r.ReadInt32();
                     if((uint)p>=Stages || (uint)g.Season>10000) return null;
@@ -84,6 +85,14 @@ namespace Windwick
                         g.Gust>=0 && g.Gust<=11 && g.windCharge>=0 && g.windCharge<1 &&
                         g.Transit>=0 && g.Transit<=TransitMax && g.Cash>=0 && g.Turnovers>=0)) return null;
                     g.manifest=r.ReadInt32();
+                    g.flightCapacity=version>=0x57494E37 ? r.ReadInt32() : g.manifest==0 ? 0 : g.Capacity;
+                    if(version>=0x57494E37)
+                    {
+                        g.clean=r.ReadUInt64(); g.Finish=r.ReadByte();
+                        if((g.clean>>Stages)!=0) return null;
+                    }
+                    if((uint)g.manifest>g.Cells || (g.manifest==0)!=(g.flightCapacity==0) ||
+                        g.flightCapacity<g.manifest || g.flightCapacity>2500000) return null;
                     g.work=r.ReadSingle(); g.Special=r.ReadBoolean(); g.PostUp=r.ReadBoolean();
                     g.PostX=r.ReadSingle(); g.PostZ=r.ReadSingle(); g.RoverX=r.ReadSingle(); g.RoverZ=r.ReadSingle();
                     g.stroke=r.ReadSingle(); g.vacuum=r.ReadSingle(); g.bee=r.ReadSingle(); g.rover=r.ReadSingle(); g.active=r.ReadSingle();
@@ -98,7 +107,7 @@ namespace Windwick
                         if(b==Bed.Packed)
                         {
                             if(g.Bag==g.Capacity) return null;
-                            g.cargo[g.Bag++]=i; g.BagValue+=g.Value(i);
+                            g.cargo[g.Packed++]=i; g.PackedValue+=g.Value(i);
                         }
                         if(b==Bed.Delivered) g.Sold++;
                         if(g.Variety>0 && g.breed[i]==g.Variety) {
@@ -107,18 +116,19 @@ namespace Windwick
                         }
                     }
                     var packed=new bool[g.Cells];
-                    for(int i=0;i<g.Bag;i++)
+                    for(int i=0;i<g.Packed;i++)
                     {
                         int id=r.ReadUInt16();
                         if(id>=g.Cells || packed[id] || g.field[id]!=Bed.Packed) return null;
                         packed[id]=true; g.cargo[i]=id;
+                        if(i>=g.manifest) g.bagTokens+=g.Value(id);
                     }
-                    if(g.manifest<0 || g.manifest>g.Bag || (g.manifest>0)!=(g.Transit>0)) return null;
+                    if(g.manifest>g.Packed || (g.manifest>0)!=(g.Transit>0)) return null;
                     g.signals=r.ReadUInt64(); g.Destination=r.ReadInt32(); g.Afloat=r.ReadBoolean();
                     g.BoatX=r.ReadSingle(); g.BoatZ=r.ReadSingle(); g.Course=r.ReadSingle(); g.Speed=r.ReadSingle();
                     if(g.Season==0 && g.Bagger!=0 && g.Lights<(g.Bagger==1 ? LinkLights : CompactorLights)) return null;
                     if((g.signals>>Stages)!=0 || g.Powered(p)!=g.Lit || (uint)g.Destination>=Stages ||
-                        g.Afloat && (!g.NearDock || g.Bag!=0 || !Navigable(g.BoatX,g.BoatZ) ||
+                        g.Afloat && (!g.NearDock || g.Packed!=0 || !Navigable(g.BoatX,g.BoatZ) ||
                         !(Math.Abs(g.Speed)<=30 && g.Course>=0 && g.Course<=360))) return null;
                     long prior=0;
                     for(int i=0;i<Stages;i++)
@@ -149,12 +159,19 @@ namespace Windwick
                             if(state==3) sold++;
                         }
                         if(g.Powered(i) && sold<Route.Goal(i)) return null;
+                        v.Sold=sold;
                         prior+=sold; g.archive[i]=v;
                     }
+                    for(int i=0;i<Stages;i++)
+                    {
+                        if(g.PressedAt(i)==Coastline.At(i).Beds) g.clean|=1UL<<i;
+                        else if(g.Season==0 && g.CleanSweep(i)) return null;
+                    }
+                    if(!g.Paint(g.Finish)) return null;
                     foreach(int pin in g.Pins) if(g.field[pin]>=Bed.Packed) g.Contacts++;
                     if(r.BaseStream.Position!=bytes.Length-32 || (g.Lit && !g.Ready) ||
                        g.LifetimeSold<prior+g.Sold || g.Turnovers>g.LifetimeSold ||
-                       g.Cash>g.LifetimeSold*53L || (g.Transit>0 && (g.Bag==0 || g.level[3]<2))) return null;
+                       g.Cash>g.LifetimeSold*53L || (g.Transit>0 && (g.Packed==0 || g.level[3]<2))) return null;
                     return g;
                 }
             }

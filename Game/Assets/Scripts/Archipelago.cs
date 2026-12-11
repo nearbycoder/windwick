@@ -11,7 +11,9 @@ namespace Windwick
         static readonly string[] Trees={"pine","palm","cherry","cypress","mangrove","snowpine","cactus","ash","goldoak"};
         static readonly string[] Buildings={"mill","glasshouse","pagoda","observatory","derrick","bellhouse","pyramid","furnace","palace"};
         public static string Tree(int p) => Trees[p/6];
-        readonly Transform ocean,launch,wake;
+        readonly Transform ocean,launch,wake,packet,foam;
+        readonly Transform[] gates=new Transform[4];
+        float homeTime;
         readonly Transform[] islands=new Transform[Route.Stops],details=new Transform[Route.Stops],lanterns=new Transform[Route.Stops];
         static readonly Mesh[] shores=new Mesh[Route.Stops];
         Voyage game;
@@ -62,6 +64,12 @@ namespace Windwick
             Place(ocean,"water",new Vector3(600,Tide,400),2600,0,Sea,false);
             launch=Place(ocean,"launch",Vector3.zero);
             wake=Place(ocean,"wake",Vector3.zero,1,0,null,false);
+            for(int i=0;i<gates.Length;i++) {
+                gates[i]=Place(ocean,i%2==0 ? "portBuoy" : "starboardBuoy",Vector3.zero,1,0,null,false);
+                Place(gates[i],"orb",Vector3.up*1.82f,.31f,0,Glow,false);
+            }
+            packet=Place(ocean,"packet",Vector3.zero);
+            foam=Place(packet,"wake",Vector3.zero,2.83f,0,null,false);
             for(int i=0;i<Route.Stops;i++)
             {
                 var c=Coastline.At(i);
@@ -105,8 +113,36 @@ namespace Windwick
         }
         public Vector3 At(float x,float z) => ocean.position+new Vector3(x,Tide,z);
         public Vector3 Boat => game.Afloat ? At(game.BoatX,game.BoatZ) : new Vector3(0,Tide,Coastline.Berth);
+        public Vector3 Packet => packet.position;
+        public void Homecoming(bool active,float t,float dt)
+        {
+            packet.gameObject.SetActive(active);
+            if(!active) { homeTime=0; return; }
+            homeTime=Mathf.Min(1,homeTime+dt*.085f);
+            float approach=(1-homeTime)*(1-homeTime);
+            packet.position=new Vector3(9+2*approach,Tide+.086f*Mathf.Sin(t*1.18f),-20.2f-13*approach);
+            packet.rotation=Quaternion.Euler(Mathf.Sin(t)*.52f,-6,1.41f*Mathf.Sin(t*.91f));
+            foam.gameObject.SetActive(approach>.023f);
+            foam.localScale=new Vector3(2.79f,1,1.87f+2*approach);
+        }
+        void Channel(float t,bool chart)
+        {
+            for(int i=0;i<gates.Length;i++)
+            {
+                var port=i<2 ? game.Port : game.Destination;
+                var c=Coastline.At(port);
+                var position=At(c.CX+(i%2==0 ? -6.45f : 6.45f),c.DockZ-3.8f);
+                bool visible=!chart && (i<2 || game.Port!=port) && (position-Boat).sqrMagnitude<145*145;
+                var tr=gates[i];
+                tr.gameObject.SetActive(visible);
+                if(!visible) continue;
+                tr.position=position+Vector3.up*(.085f*Mathf.Sin(t*1.81f+i*3.2f));
+                tr.rotation=Quaternion.Euler(4*Mathf.Sin(t*1.43f+i),0,5*Mathf.Sin(t*1.66f-i));
+            }
+        }
         public void Draw(float t,bool chart,bool world)
         {
+            Channel(t,chart);
             float speed=game.Afloat ? Mathf.Clamp01(game.Speed/20) : 0;
             launch.position=Boat+Vector3.up*(.042f*Mathf.Sin(2.1f*t));
             float yaw=game.Afloat ? game.Course : 180;

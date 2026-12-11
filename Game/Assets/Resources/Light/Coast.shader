@@ -1,5 +1,5 @@
 Shader "Windwick/Coast" {
- Properties { _Color ("Tint",Color)=(1,1,1,1) _Tool ("Enamel",Float)=0 _Lawn ("Turf",Float)=0 }
+ Properties { _Color ("Tint",Color)=(1,1,1,1) _Tool ("Enamel",Float)=0 _Lawn ("Turf",Float)=0 _Paint ("Mower paint",Color)=(0,0,0,0) }
  SubShader {
   Tags {"RenderType"="Opaque"}
   Cull Off
@@ -18,7 +18,7 @@ Shader "Windwick/Coast" {
    #include "AutoLight.cginc"
    struct Input {float4 vertex:POSITION; float3 normal:NORMAL; fixed4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID};
    struct Out {float4 pos:SV_POSITION; float3 world:TEXCOORD0; half3 n:TEXCOORD1; fixed3 rgb:COLOR; float3 local:TEXCOORD3; SHADOW_COORDS(2)};
-   half4 _Color;
+   half4 _Color, _Paint;
    half _Tool, _Lawn;
    float4 _Drive,_Mower;
    float4 _Sun;
@@ -30,7 +30,11 @@ Shader "Windwick/Coast" {
     o.world=mul(unity_ObjectToWorld,v.vertex).xyz;
     o.n=UnityObjectToWorldNormal(v.normal);
     o.local=v.vertex.xyz;
-    o.rgb=v.color.rgb*_Color.rgb;
+    // Match the four petrol enamel swatches in the Blender packs. Leave
+    // neutral hardware, rubber, yellow guards and the dial face untouched.
+    half3 base=v.color.rgb;
+    half mask=step(.16,base.g-base.r)*step(.15,base.b-base.r)*step(abs(base.g-base.b),.045);
+    o.rgb=lerp(base,_Paint.rgb*(base.g*2.06),_Paint.a*mask)*_Color.rgb;
     TRANSFER_SHADOW(o)
     return o;
    }
@@ -68,7 +72,7 @@ Shader "Windwick/Coast" {
         float4 dirt=tex2D(_Fields,q*.118);
         float2 bed=(q+.084*(dirt.ga-.5))/_MeadowSize.xy+float2(.5,0);
         float4 cover=tex2Dlod(_Harvest,float4(saturate(bed),0,0));
-        half planted=cover.b*step(0,min(bed.x,bed.y))*step(max(bed.x,bed.y),1);
+        half planted=saturate(cover.b*2)*step(0,min(bed.x,bed.y))*step(max(bed.x,bed.y),1);
         half cut=smoothstep(.17,.50,cover.r);
         float broad=sin(q.x*.92+sin(q.y*1.6))*sin(q.y*1.2-q.x*.21);
         float seed=grain(floor(q*float2(86,53)+sin(q.yx*57)));

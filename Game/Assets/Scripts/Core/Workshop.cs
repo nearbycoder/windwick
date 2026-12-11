@@ -28,10 +28,27 @@ namespace Windwick
             int n=Level(m)+offset;
             return Items[(int)m][Math.Min(4,n)]+(n<=4?"":" "+(n-3));
         }
-        public int Price(Module m)
+        public int Price(Module m) => PriceAt((int)m,Level(m));
+        static int PriceAt(int m,int n)
         {
-            int n=Level(m);
-            return n<4 ? Costs[(int)m][n] : (int)Math.Min(100000000,(long)(n+4)*(n+4)*(49+(int)m));
+            return n<4 ? Costs[m][n] : (int)Math.Min(100000000,(long)(n+4)*(n+4)*(49+m));
+        }
+        // Quote the entire gap to this island's requirements, including every
+        // intermediate rank. Spending is still an explicit workshop action.
+        public int RefitCost
+        {
+            get {
+                int total=0;
+                for(int i=0;i<Tracks;i++)
+                    for(int n=level[i];n<Required((Module)i);n++) total+=PriceAt(i,n);
+                return total;
+            }
+        }
+        public bool Refit()
+        {
+            if(Equipped || Cash<RefitCost) return false;
+            for(int i=0;i<Tracks;i++) while(level[i]<Required((Module)i)) Buy((Module)i);
+            return true;
         }
         public bool Buy(Module m)
         {

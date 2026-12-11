@@ -22,12 +22,14 @@ namespace Windwick
         static readonly Vector3 BenchOrigin=new Vector3(0,145,0);
         Transform table;
         bool testMotor,orbitDrag;
-        int exhibit;
+        int exhibit,paintPreview,shownPaint=-1;
+        static readonly Color[] Paints={RGB("117b79"),RGB("c43b27"),RGB("355aad"),RGB("6b7835"),
+            RGB("83356d"),RGB("b3662d"),RGB("dedcd4")};
         float orbitAngle,orbitTilt,magnification;
         Vector2 orbitPoint;
         void Inspect()
         {
-            exhibit=EquippedHead;
+            exhibit=EquippedHead; paintPreview=game.Finish;
             testMotor=true;
             orbitTilt=23; orbitAngle=142; magnification=1; orbitDrag=false;
             Show(Page.Inspect);
@@ -40,7 +42,16 @@ namespace Windwick
             if(Input.GetKeyDown(KeyCode.Space)) testMotor=!testMotor;
             magnification=Mathf.Clamp(magnification-Input.mouseScrollDelta.y*.08f,.58f,1.25f);
             Vector2 m=Input.mousePosition;
-            if(Input.GetMouseButtonDown(0) && m.y>109*scale && m.y<Screen.height-114*scale)
+            if(Input.touchCount==2)
+            {
+                Touch a=Input.GetTouch(0),b=Input.GetTouch(1);
+                float after=(a.position-b.position).magnitude;
+                float before=(a.position-b.position-a.deltaPosition+b.deltaPosition).magnitude;
+                if(before>8 && after>8) magnification=Mathf.Clamp(magnification*before/after,.58f,1.25f);
+                orbitDrag=false; return;
+            }
+            if(Input.GetMouseButtonDown(0) && m.y>109*scale && m.y<Screen.height-114*scale &&
+                (m.x>347*scale || m.y<Screen.height-265*scale))
             { orbitDrag=true; orbitPoint=m; }
             if(!Input.GetMouseButton(0)) orbitDrag=false;
             if(!orbitDrag) return;
@@ -59,19 +70,39 @@ namespace Windwick
             tr.position=BenchOrigin+new Vector3(0,.45f,1.08f)-tr.forward*distance;
             table.localScale=new Vector3(StandSize,1,StandSize);
         }
+        void PaintPanel()
+        {
+            Box(24,153,314,129,Alpha(Deep,.87f),14);
+            Text(38,160,159,29,Voyage.Finishes[paintPreview],17,White);
+            Text(181,161,141,27,game.Sweeps==1 ? "1 clean sweep" : $"{game.Sweeps} clean sweeps",14,Accent,true,TextAnchor.MiddleRight);
+            for(int i=0;i<Paints.Length;i++)
+            {
+                float x=36+41*i;
+                if(paintPreview==i || Hover(x,190,40,44)) Box(x+1,192,38,38,White,19);
+                Box(x+4,195,32,32,Night,16);
+                Box(x+6,197,28,28,Paints[i],14);
+                if(game.Finish==i) Box(x+16,207,8,8,White,4);
+                if(Hit(x,190,40,44)) paintPreview=i;
+            }
+            int required=Voyage.SweepGoals[paintPreview];
+            if(required>game.Sweeps) Text(39,238,290,33,"Preview    ·    Clear "+required+(required==1 ? " entire island" : " entire islands"),15,Gold);
+            else if(paintPreview==game.Finish) Text(39,238,290,33,"Applied    ·    Deliver every patch to earn paint",13,Soft);
+            else if(Button(39,237,150,35,"Apply paint",true,true,15) && game.Paint(paintPreview)) Save();
+        }
         void Showroom()
         {
             float mid=W*.5f;
             Text(36,21,540,28,$"WORKSHOP    /    {exhibit+1:00} OF 10    /    "+(exhibit==EquippedHead ? "EQUIPPED" : "PREVIEW ONLY"),15,Accent);
             Text(35,52,440,50,DeckNames[exhibit],34,White);
             Text(37,106,600,26,Description[exhibit],17,Soft,false);
+            PaintPanel();
             if(Button(W-198,33,161,43,"Back to shop",false,true,17)) { Show(Page.Workshop); return; }
             Box(mid-217,H-83,434,61,Alpha(Deep,.89f),33);
             if(Button(mid-209,H-75,71,45,"‹")) Cycle(-1);
             if(Button(mid-127,H-75,154,45,testMotor ? "Stop motor" : "Run motor",true,true,16)) testMotor=!testMotor;
             if(Button(mid+38,H-75,88,45,"Reset",false,true,16)) { orbitAngle=142; orbitTilt=23; magnification=1; }
             if(Button(mid+137,H-75,71,45,"›")) Cycle(1);
-            Text(36,H-63,300,30,useTouch ? "Drag to rotate" : "Drag to rotate    ·    Scroll to zoom",15,Soft);
+            Text(36,H-63,300,30,useTouch ? "Drag to rotate    ·    Pinch to zoom" : "Drag to rotate    ·    Scroll to zoom",15,Soft);
         }
     }
 }

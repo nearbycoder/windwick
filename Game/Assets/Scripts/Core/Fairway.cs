@@ -42,10 +42,23 @@ namespace Windwick
         public readonly List<float> X=new List<float>(),Z=new List<float>();
         public int Count => X.Count;
         public readonly int Port;
+        public float Remaining(float x,float z,int from=0)
+        {
+            float length=0;
+            for(int i=from;i<Count;i++)
+            {
+                float dx=X[i]-x,dz=Z[i]-z;
+                length+=(float)Math.Sqrt(dx*dx+dz*dz);
+                x=X[i]; z=Z[i];
+            }
+            return length;
+        }
         public Fairway(float startX,float startZ,int port)
         {
             Port=port;
             var c=Coastline.At(port);
+            if(Math.Abs(startX-c.CX)<.001f && Math.Abs(startZ-c.DockZ)<.001f)
+            { X.Add(c.CX); Z.Add(c.DockZ); return; }
             int src=Nearest(startX,startZ),dst=Nearest(c.CX,c.DockZ-10);
             int[] queue=new int[W*H],previous=new int[W*H];
             int head=0,tail=0; queue[tail++]=dst; previous[dst]=dst+1;

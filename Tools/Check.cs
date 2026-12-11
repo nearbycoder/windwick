@@ -12,7 +12,7 @@ static class Check
             beds[(int)g.State(i)]++;
             if(g.State(i)==Bed.Packed) value+=g.Value(i);
         }
-        Assert(value==g.BagValue && beds[1]==g.Loose && beds[2]==g.Bag && beds[3]==g.Sold,"Conservation");
+        Assert(value==g.PackedValue && beds[1]==g.Loose && beds[2]==g.Bag+g.InFlight && beds[3]==g.Sold,"Conservation");
         Assert(g.Cash>=0 && g.Bag<=g.Capacity,"Economy");
         Assert(!g.Lit || g.Ready,"Beacon shortcut");
         var data=g.Save();
@@ -93,6 +93,8 @@ static class Check
             g.Step(c); manual.Step(c);
         }
         Assert(brush>0 && plain==0 && g.Cut==manual.Cut,"Single button bagging");
+        Assert(g.Loose==0,"Fitted chute leaves no fresh clippings");
+        Console.WriteLine($"Chute captured {brush} fresh cuttings.");
         Audit(g); Audit(manual);
         Console.WriteLine("Optional bagger, payment, save and one-button pickup passed.");
     }
@@ -135,8 +137,134 @@ static class Check
         Assert(floor>7200,"Throughput bound");
         Console.WriteLine($"Minimum {beds:N0} unique deliveries, theoretical lower bound {TimeSpan.FromSeconds(floor)}");
     }
-    static void Main()
+    static void CourierTests()
     {
+        var g=new Voyage(); var pilot=new Pilot();
+        for(int i=0;g.InFlight==0 && i<80000;i++) {
+            if(g.Lit) Cross(ref g,g.Port+1);
+            pilot.Equip(g); g.Step(pilot.Drive(g));
+        }
+        Assert(g.InFlight>0 && g.Bag<g.Capacity,"Dispatch frees catcher");
+        int load=g.InFlight, sold=g.Sold, cash=g.Cash, amount=g.FlightWorth;
+        Assert(g.BagWorth==0 && amount==g.PackedValue+g.PackedValue/5,"Bonus at dispatch");
+        for(int i=0;i<52;i++) g.Step(pilot.Drive(g));
+        Assert(g.InFlight==load && g.Bag>0 && g.Sold==sold && g.Cash==cash,"Mow through flight");
+        Audit(g); g=Voyage.Load(g.Save());
+        int bag=g.Bag;
+        for(int t=0;g.InFlight>0 && t<300;t++) g.Step(new Controls());
+        Assert(g.Sold-sold==load && g.Bag>=bag && g.InFlight==0,"Independent cargo");
+        Assert(g.Cash==cash+amount && g.FlightWorth==0,"Quote matches actual payment");
+        var accounts=new Voyage();
+        for(int t=0;t<80000 && !accounts.HarvestReady;t++) accounts.Step(pilot.Drive(accounts));
+        Assert(accounts.Buy(Module.Bee) && accounts.Buy(Module.Bee),"Saved up for courier");
+        Cross(ref accounts,1);
+        for(int t=0;t<8000 && accounts.InFlight==0;t++) accounts.Step(pilot.Drive(accounts));
+        Assert(accounts.InFlight>0,"Loaded courier");
+        int expected=accounts.FlightWorth;
+        Assert(accounts.Buy(Module.Satchel),"Capacity change");
+        accounts=Voyage.Load(accounts.Save());
+        int before=accounts.Cash;
+        for(int t=0;t<300&&accounts.InFlight>0;t++) accounts.Step(new Controls());
+        Assert(accounts.Cash-before==expected,"Lost full-load bonus");
+        Console.WriteLine($"Saved full-load quote {expected} paid after upgrade.");
+        Audit(g);
+        Console.WriteLine($"Courier carried {load}, catcher refilled by {bag} before landing.");
+    }
+    static void FinishTests()
+    {
+        var g=new Voyage();
+        var p=new Pilot {FinishField=true};
+        Assert(Array.IndexOf(g.Pins,g.FindPatch(true))>=0,"Find a missing contact");
+        Assert(!g.Paint(1) && !g.Paint(-1) && !g.Paint(12),"No unearned paint");
+        Assert(!g.Refit() && g.Cash==0,"No free refit");
+        for(int t=0;!g.Lit && t<50000;t++)
+        {
+            if(!g.Equipped && g.Cash>=g.RefitCost) {
+                int start=g.Cash, amount=g.RefitCost;
+                Assert(g.Refit() && g.Equipped && g.Cash==start-amount,"Exact price for all ranks");
+            }
+            g.Step(p.Drive(g));
+        }
+        Assert(g.Lit && g.Sold==g.Count && g.FindPatch(false)<0,"Every bed reachable");
+        Audit(g);
+        Assert(g.CleanSweep(0) && g.Sweeps==1 && g.Paint(1) && !g.Paint(2),"Paint reward");
+        Console.WriteLine($"Finished {g.Sold}/{g.Count} including edge patches.");
+        Cross(ref g,1);
+        g=Voyage.Load(g.Save());
+        Assert(g.Finish==1 && g.Sweeps==1 && g.CleanSweep(0) && g.PressedAt(0)==Coastline.At(0).Beds,"Saved sweep and paint");
+        int cash=g.Cash, cost=g.RefitCost;
+        var other=Voyage.Load(g.Save());
+        while(other.Shortfall>=0 && other.Buy((Module)other.Shortfall)) {}
+        Assert(cost>0 && g.Refit() && g.Cash==other.Cash && g.Cash==cash-cost && g.Ranks==other.Ranks && !g.Refit(),"Refit matches individual purchases");
+        Console.WriteLine($"Workshop exact refit {cost} tokens.");
+    }
+    static void HelmTests()
+    {
+        var g=new Voyage();
+        int selected=g.Destination;
+        g.CycleDestination(); Assert(g.Destination==selected+1,"Cycling chart");
+        var chart=new Fairway(g.Coast.CX,g.Coast.DockZ,53);
+        var end=Coastline.At(53);
+        float x=end.CX-g.Coast.CX,z=end.DockZ-g.Coast.DockZ;
+        Assert(chart.Remaining(g.Coast.CX,g.Coast.DockZ)>=Math.Sqrt(x*x+z*z)-.001,"Course distance");
+        for(int t=0;!g.Board() && t<400;t++) g.Step(new Controls{Z=-1});
+        for(int t=0;t<80;t++) g.Helm(0,1,true);
+        Assert(g.Speed>14,"Launch acceleration");
+        float start=g.BoatZ;
+        for(int t=0;t<20;t++) g.Helm(0,1,true,true);
+        Assert(g.Speed==0 && start-g.BoatZ<3,"Brake distance");
+        Console.WriteLine($"Launch stops in {start-g.BoatZ:F2} m from 16 m/s.");
+    }
+    static void Refinements()
+    {
+        Assert(Route.Dispatches.Length==Voyage.Stages && Array.TrueForAll(Route.Dispatches,s=>s.Length<=150),"Port dispatch coverage");
+        int Skips(bool pace)
+        {
+            var g=new Voyage();
+            for(int i=0;i<3;i++) g.Step(new Controls{X=1});
+            for(int i=0;g.Z<18 && i<650;i++) g.Step(new Controls{Trim=true,Run=true,Z=1,Pace=pace});
+            int n=0;
+            for(int i=0;i<g.Cells;i++)
+                if(g.Planted(i) && Math.Abs(g.BedX(i)-g.X)<=g.Radius && g.BedZ(i)<18 && g.State(i)==Bed.Growing) n++;
+            Assert(g.Z>=18 && g.Time>=(g.Cut-Voyage.Reservoir)/g.FieldRate,"Governor speed");
+            return n;
+        }
+        BaggerTests();
+        CourierTests();
+        FinishTests();
+        HelmTests();
+        int raw=Skips(false),assisted=Skips(true);
+        Console.WriteLine($"Missed beds at sprint {raw}, with pace {assisted}");
+        Assert(raw>0 && assisted==0,"Clean row");
+    }
+    static void CheckRoutes()
+    {
+        int checkedRoutes=0;
+        for(int start=0;start<Voyage.Stages;start++)
+        for(int dest=0;dest<Voyage.Stages;dest++)
+        {
+            if(start==dest) continue;
+            float x=Coastline.At(start).CX,z=Coastline.At(start).DockZ;
+            var route=new Fairway(x,z,dest);
+            for(int k=0;k<route.Count;k++)
+            {
+                float dx=route.X[k]-x,dz=route.Z[k]-z;
+                int samples=(int)(Math.Sqrt(dx*dx+dz*dz)*2)+1;
+                for(int j=1;j<=samples;j++)
+                    if(!Voyage.Navigable(x+dx*j/samples,z+dz*j/samples))
+                        throw new Exception($"Blocked course {start} to {dest} at turn {k}");
+                x=route.X[k]; z=route.Z[k];
+            }
+            Assert(x==Coastline.At(dest).CX && z==Coastline.At(dest).DockZ,"Pier coordinates");
+            checkedRoutes++;
+        }
+        Console.WriteLine($"Checked {checkedRoutes} courses at half-metre spacing.");
+    }
+    static void Main(string[] args)
+    {
+        Refinements();
+        if(Array.IndexOf(args,"--quick")>=0) return;
+        CheckRoutes();
         var empty=new Voyage();
         Assert(!empty.NewSeason() && !empty.Buy(Module.Head) && !empty.Buy((Module)77),"Early actions");
         for(int i=0;i<10000;i++) empty.Step(new Controls {Z=1,Interact=true,Pull=true,Run=true,Send=true});
@@ -148,11 +276,11 @@ static class Check
         Audit(empty);
         DeckTests();
         GateTests();
-        BaggerTests();
-        for(int run=0;run<3;run++)
+        for(int run=0;run<4;run++)
         {
             Voyage g=new Voyage();
             var pilot=new Pilot();
+            pilot.FinishField=run==3;
             int purchases=0;
             for(int stage=0;stage<Route.Stops;stage++)
             {
@@ -160,7 +288,7 @@ static class Check
                 int trips=g.Turnovers;
                 for(int t=0;t<200000 && !g.Lit;t++)
                 {
-                    if(run<2) pilot.Equip(g);
+                    if(run!=2) pilot.Equip(g);
                     else
                     {
                         // Aggressive strategy: buy only required parts, then
@@ -188,21 +316,35 @@ static class Check
                 Audit(g);
                 Assert(g.Time-start+.1f>=(g.Goal-Voyage.Reservoir)/Route.Throughput(stage),"Work bypass");
                 Console.WriteLine($"Policy {run} / island {stage+1}: {g.Time-start:F1}s, {g.Sold}/{g.Count}, {g.Contacts} contacts, {g.Turnovers-trips} sales, {g.Cash} tokens, {g.Ranks} ranks");
+                if(run==3)
+                {
+                    Assert(g.Sold==g.Count && g.Sweeps==stage+1 && g.CleanSweep(stage),"Missed a cutting");
+                    int paint=Array.IndexOf(Voyage.SweepGoals,g.Sweeps);
+                    if(paint>0) Assert(g.Paint(paint),"Paint not available");
+                }
                 Assert(g.Lit && g.Won==(stage==Route.Stops-1),"Stuck at "+g.X+" "+g.Z);
                 if(g.Won) {
                     Console.WriteLine($"Full chart save {g.Save().Length:N0} characters");
                     Assert(g.Save().Length<470000,"Save budget");
-                    if(run<2)
+                    if(run!=2)
                     {
                         int cap=g.Capacity, cash=g.Cash;
                         Assert(g.Bagger==2 && g.AutoBag && !g.FitBagger() && g.Cash==cash,"Add-ons and repeat purchase");
-                        Assert(g.Buy(Module.Satchel) && g.Capacity==cap+120,"Compactor bonus");
-                        Assert(g.Refund(Module.Satchel) && g.Capacity==cap && g.Cash==cash,"Compactor refund");
+                        // A completionist can spend the last payout before the
+                        // relay. Exercise the same round trip in either order.
+                        if(cash<g.Price(Module.Satchel)) {
+                            Assert(g.Refund(Module.Satchel) && g.Capacity==cap-120,"Compactor refund");
+                            Assert(g.Buy(Module.Satchel) && g.Capacity==cap && g.Cash==cash,"Compactor refit");
+                        } else {
+                            Assert(g.Buy(Module.Satchel) && g.Capacity==cap+120,"Compactor bonus");
+                            Assert(g.Refund(Module.Satchel) && g.Capacity==cap && g.Cash==cash,"Compactor refund");
+                        }
                     }
                     Assert(g.NewSeason() && (run==2 || g.AutoBag),"Season");
                 }
                 else Cross(ref g,stage+1);
             }
+            if(run==3) Assert(g.Finish==6 && g.Sweeps==54,"Season lost paints");
             Assert(g.Season==1 && g.Port==0 && !g.Won && g.Ranks>100, "New season");
             Assert(g.Time>=7200 && (run!=0 || g.Time>=10800 && g.Time<13500),"Pacing");
             Audit(g);

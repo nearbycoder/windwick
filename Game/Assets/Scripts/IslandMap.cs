@@ -111,6 +111,7 @@ namespace Windwick
                 Box(pos.x-6,pos.y-6,12,12,Ink,7);
                 Box(pos.x-3,pos.y-3,6,6,Accent,4);
             }
+            if(focusBed>=0) MapFlag(game.BedX(focusBed),1.1f,game.BedZ(focusBed),"Target",Accent);
             MapFlag(0,1.6f,Coastline.Pier-2,"Boat",White);
             MapFlag(0,2.25f,game.LampZ,"Relay",Accent);
             MapFlag(Voyage.PressX,2,Voyage.PressZ,"Press",Gold);
@@ -133,15 +134,15 @@ namespace Windwick
             EdgeFade(-10,-8,355,196);
             FloatText(32,20,292,39,"Island map",26,White);
             FloatText(33,58,300,25,Route.Districts[game.Region]+"   /   "+(game.Leg+1)+" of 6",16,Accent);
-            float sy=(H-444)*.5f;
-            Sheet(side,sy,264,444);
+            float sy=(H-496)*.5f;
+            Sheet(side,sy,264,496);
             Text(side+21,sy+18,194,36,game.Title,game.Title.Length>13 ? 19:22,White);
             if(Close(side+215,sy+17)) { Show(Page.Field); return; }
             Text(side+22,sy+58,221,24,Route.JobNames[game.Leg],16,Accent);
             Box(side+21,sy+97,222,1,Hair);
             Text(side+22,sy+113,222,32,$"{100f*game.Cut/game.Count:0.0}% mown",20,Gold);
             Progress(side+22,sy+152,220,5,(float)game.Cut/game.Count,Gold);
-            Text(side+22,sy+170,224,27,$"Fuel   {game.Sold:N0} / {game.Goal:N0}",16,White);
+            Text(side+22,sy+170,224,27,$"Lamp fuel   {game.Sold:N0} / {game.Goal:N0}",16,White);
             Text(side+22,sy+197,224,27,$"Contacts   {game.Contacts} / {game.Pins.Length}",16,White);
             string objective=game.Lit ? "Relay restored" : game.Ready ? "Switch on the relay" : game.NeedsType ? (game.Variety==1 ? "Local seed   " : "Gold grass   ")+game.SpecialtySold+" / "+game.Quota :
                 !game.Equipped ? $"{Voyage.Modules[game.Shortfall]} rank {game.Required((Module)game.Shortfall)} required" : "Equipment ready";
@@ -156,6 +157,8 @@ namespace Windwick
             if(Button(side+21,sy+389,94,36,"Find me",false,true,15)) Locate();
             if(Button(side+121,sy+389,122,36,"World map",true,true,15)) worldMap=true;
 
+            if(Button(side+21,sy+437,222,38,focusBed>=0 ? "Stop tracking" : game.Cut-game.Loose>=game.Count ? "All collected" : "Track next patch",
+                false,focusBed>=0 || game.Cut-game.Loose<game.Count,16)) { TrackPatch(); Show(Page.Field); }
             float bx=center-157;
             Box(bx,H-77,314,53,Alpha(Night,.86f),27);
             if(MapKey(bx+7,42,"−")) Zoom(1/1.4f);

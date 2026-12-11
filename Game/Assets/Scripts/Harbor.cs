@@ -5,7 +5,7 @@ namespace Windwick
 {
     public sealed class Harbor
     {
-        readonly Transform root, sails, bee, beacon, lamp, press, cart, post;
+        readonly Transform root, sails, bee, beacon, ray, lamp, press, cart, post;
         readonly Transform[] pins, birds=new Transform[6], butterflies=new Transform[10];
         readonly Meadow meadow;
         readonly Light sun;
@@ -13,7 +13,9 @@ namespace Windwick
         readonly System.Random rng;
         readonly Debris[] bits;
         int cursor, bursts;
-        readonly Transform[] wheels=new Transform[4];
+        readonly Transform[] wheels=new Transform[4], fans=new Transform[4];
+        Vector3 flightStart;
+        float tripTime,beamTime;
         readonly Transform brush,upperRoll,lowerRoll,brick;
         float compress,runBrush;
         const int Transfer=3,ToPost=4;
@@ -61,6 +63,7 @@ namespace Windwick
             var land=Place(root,"Coast",new Vector3(0,0,l*.5f),1,0,Lawn,false,Archipelago.Shore(g.Port));
             var house=Archipelago.Landmarks(land,g.Port,out var mill,true);
             beacon=Halo(house,new Vector3(-1.65f,12.15f,.48f),2.45f);
+            ray=Place(house,"lampBeam",beacon.localPosition,1,0,Beam,false);
             if(p==0) sails=Place(mill,"sails",new Vector3(0,6.75f,-2.17f));
             cart=Add("cart",2,-1,0,.78f);
             for(int j=0;j<4;j++) wheels[j]=Place(cart,j%2==0?"cartL":"cartR",
@@ -117,7 +120,9 @@ namespace Windwick
             for(int i=0;i<birds.Length;i++) birds[i]=Add("gull",0,0,0,1,0,false);
             for(int i=0;i<butterflies.Length;i++) butterflies[i]=Add("butterfly",0,0,0,1,0,false);
             bee=Add("bee",0,0,0,.87f,1.62f,false);
-            Place(bee,"beePod",Vector3.zero);
+            Place(bee,"beePod",Vector3.forward*.016f);
+            for(int i=0;i<4;i++) fans[i]=Place(bee,"beeRotor",
+                new Vector3(i%2==0 ? -.354f : .354f,.117f,i<2 ? -.214f : .214f));
             for(int i=0;i<bits.Length;i++)
             {
                 var tr=Add("chaff",0,0,0,1,0,false);
@@ -217,6 +222,7 @@ namespace Windwick
         {
             if(root.gameObject.activeSelf==world) root.gameObject.SetActive(!world);
             if(world) return;
+            meadow.Detail(view.transform.position);
             meadow.Flush(); bursts=0;
             Shader.SetGlobalVector("_Wind",new Vector4(game.Gust>0 ? 2.6f : 1,0,0,0));
             cart.gameObject.SetActive(!game.Afloat && game.Level(Module.Rover)>0);
@@ -244,6 +250,11 @@ namespace Windwick
             if(sails) sails.localRotation=Quaternion.Euler(0,0,-t*19);
             lamp.gameObject.SetActive(game.Ready);
             beacon.gameObject.SetActive(game.Lit);
+            ray.gameObject.SetActive(game.Lit && !view.orthographic);
+            if(game.Lit) {
+                beamTime+=dt;
+                ray.rotation=Quaternion.Euler(2,beamTime*28-118,0);
+            }
             beacon.localScale=Vector3.one*(3.3f+Mathf.Sin(t*4)*.55f);
             for(int i=0;i<pins.Length;i++)
             {
@@ -275,11 +286,23 @@ namespace Windwick
             {
                 Vector3 owner=new Vector3(game.X,1.54f,game.Z);
                 var target=owner+Quaternion.Euler(0,game.Heading,0)*new Vector3(-1.92f,-.02f+.13f*Mathf.Sin(4*t),2.08f);
-                if(game.Transit>0) target=press.TransformPoint(new Vector3(0,2.25f,-1.05f));
-                bee.position=Vector3.Lerp(bee.position,target,1-Mathf.Exp(-dt*6));
+                for(int j=0;j<4;j++) fans[j].Rotate(0,(j==0 || j==3 ? 1 : -1)*dt*1280,0);
+                if(game.Transit>0)
+                {
+                    if(tripTime==0 || game.Transit>tripTime) { flightStart=bee.position; tripTime=game.Transit; }
+                    float f=1-game.Transit/tripTime;
+                    var chute=press.TransformPoint(new Vector3(0,1.96f,-1.36f));
+                    bee.position=Vector3.Lerp(flightStart,chute,Mathf.SmoothStep(0,1,f*1.14f))
+                        +Vector3.up*(Mathf.Sin(f*Mathf.PI)*3.7f);
+                }
+                else {
+                    tripTime=0;
+                    bee.position=Vector3.Lerp(bee.position,target,1-Mathf.Exp(-dt*6));
+                }
                 Vector3 offset=bee.position-owner;
                 if(offset.sqrMagnitude<2.56f) bee.position=owner+offset.normalized*1.6f;
-                bee.rotation=Quaternion.Euler(Mathf.Sin(t*3)*7,game.Heading+22,Mathf.Cos(t*3.6f)*8);
+                Vector3 look=game.Transit>0 ? bee.position-press.position : offset;
+                bee.rotation=Quaternion.Euler(Mathf.Sin(t*3)*5,Mathf.Atan2(look.x,look.z)*Mathf.Rad2Deg,Mathf.Cos(t*3.6f)*6);
             }
             for(int i=0;i<bits.Length;i++)
             {

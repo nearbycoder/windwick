@@ -30,7 +30,21 @@ namespace Windwick
         readonly Material surface;
         readonly Color32[] status;
         readonly List<int> falling=new List<int>(128);
-        readonly List<Mesh> batches=new List<Mesh>();
+        const int Span=16, Variants=4;
+        static readonly Mesh[,] tiles=new Mesh[2,Variants];
+        struct Patch { public MeshFilter Filter; public Vector3 Center; public int Variant; public bool Close; }
+        readonly List<Patch> patches=new List<Patch>();
+        readonly bool eco;
+        Vector3 lastEye=new Vector3(0,999,0);
+        public static int SharedVertices {
+            get {
+                int n=0;
+                foreach(var m in tiles) if(m) n+=m.vertexCount;
+                return n;
+            }
+        }
+        static readonly int[] tops={Shader.PropertyToID("_Tip0"),Shader.PropertyToID("_Tip1"),Shader.PropertyToID("_Tip2")};
+        static readonly int[] roots={Shader.PropertyToID("_Root0"),Shader.PropertyToID("_Root1"),Shader.PropertyToID("_Root2")};
         readonly Voyage g;
         readonly Transform root;
         bool dirty;
@@ -66,67 +80,92 @@ namespace Windwick
             surface.SetTexture("_Beds",mask);
             Shader.SetGlobalTexture("_Harvest",mask);
             Shader.SetGlobalVector("_MeadowSize",new Vector4(g.Half*2,g.Length,0,0));
+            eco=light;
+            for(int n=0;n<3;n++)
+            {
+                surface.SetColor(tops[n],Tops[g.Region,n]);
+                surface.SetColor(roots[n],Roots[g.Region,n]);
+            }
+            surface.enableInstancing=SystemInfo.supportsInstancing;
+            // Each island reuses the same eight meshes. The per-island texture
+            // supplies the crop, height variation and cutting state for each bed.
+            for(int z=0;z<g.Depth;z+=Span)
+            for(int x=0;x<g.Width;x+=Span)
+            {
+                bool occupied=false;
+                for(int r=z;r<Mathf.Min(z+Span,g.Depth) && !occupied;r++)
+                    for(int c=x;c<Mathf.Min(x+Span,g.Width);c++)
+                        if(g.Planted(r*g.Width+c)) { occupied=true; break; }
+                if(!occupied) continue;
+                int variety=(x/Span+3*z/Span+g.Port+g.Season+x*z/(Span*Span)*2)%Variants;
+                Vector3 at=new Vector3(x*Voyage.Pitch-g.Half,0,z*Voyage.Pitch);
+                var tr=Place(root,"Seedbed",at,1,0,surface,false,Tile(0,variety));
+                patches.Add(new Patch { Filter=tr.GetComponent<MeshFilter>(), Variant=variety,
+                    Center=at+new Vector3(1,0,1)*(Span*Voyage.Pitch*.5f) });
+            }
+            Detail(new Vector3(g.X,0,g.Z));
+        }
+        public void Detail(Vector3 eye)
+        {
+            if(eco || (eye-lastEye).sqrMagnitude<1) return;
+            lastEye=eye;
+            for(int i=0;i<patches.Count;i++)
+            {
+                var patch=patches[i];
+                bool close=(eye-patch.Center).sqrMagnitude<(patch.Close ? 30*30 : 27*27);
+                if(close==patch.Close) continue;
+                patch.Close=close;
+                patch.Filter.sharedMesh=Tile(close ? 1:0,patch.Variant);
+                patches[i]=patch;
+            }
+        }
+        static Mesh Tile(int detail,int variant)
+        {
+            if(tiles[detail,variant]) return tiles[detail,variant];
+            bool light=detail==0;
             var grass=new[] {new Template("grass0"),new Template("grass1"),new Template("grass2"),new Template("grass3")};
             var piles=new Template("piles"); var flowers=new Template("sprig");
-            var rng=new System.Random(182+g.Season*37+g.Port*57);
-            var verts=new List<Vector3>(55000); var uvs=new List<Vector2>(55000);
-            var colors=new List<Color32>(55000); var indices=new List<int>(85000);
-            const int span=16;
-            for(int start=0;start<g.Depth;start+=span)
-            for(int left=0;left<g.Width;left+=span)
+            var rng=new System.Random(182+variant*57);
+            var verts=new List<Vector3>(51000); var uvs=new List<Vector2>(51000);
+            var colors=new List<Color32>(51000); var indices=new List<int>(110000);
+            for(int z=0;z<Span;z++)
+            for(int x=0;x<Span;x++)
             {
-                verts.Clear(); uvs.Clear(); colors.Clear(); indices.Clear();
-                for(int z=start;z<Mathf.Min(g.Depth,start+span);z++)
-                for(int x=left;x<Mathf.Min(g.Width,left+span);x++)
+                var uv=new Vector2((x+.5f)*Voyage.Pitch,(z+.5f)*Voyage.Pitch);
+                Vector3 center=new Vector3(uv.x,0,uv.y);
+                float h=.87f+.30f*(float)rng.NextDouble();
+                var rot=Quaternion.Euler(0,90*rng.Next(4),0);
+                float sat=.86f+.14f*(float)rng.NextDouble();
+                int kind=rng.Next(3);
+                for(int part=0;part<3;part++)
                 {
-                    int i=z*g.Width+x;
-                    if(!g.Planted(i)) continue;
-                    int type=g.Breed(i);
-                    var uv=new Vector2((x+.5f)/g.Width,(z+.5f)/g.Depth);
-                    Vector3 center=new Vector3(g.BedX(i),0,g.BedZ(i));
-                    float patch=Mathf.PerlinNoise(center.x*.29f+40,center.z*.29f+40);
-                    float h=.70f+.45f*patch+(float)rng.NextDouble()*.29f+(type==2 ? .10f : 0);
-                    var rot=Quaternion.Euler(0,90*rng.Next(4),0);
-                    float sat=.81f+.2f*patch+.12f*(float)rng.NextDouble();
-                    for(int part=0;part<3;part++)
+                    if(part==2 && rng.Next(13)!=0) continue;
+                    Template t=part==0 ? grass[light ? 3 : kind] : part==1 ? piles : flowers;
+                    int offset=verts.Count;
+                    Quaternion turn=part==1 ? Quaternion.Euler(0,(float)rng.NextDouble()*360,0) : rot;
+                    float size=part==1 ? .88f+.3f*(float)rng.NextDouble() : 1;
+                    Vector3 scatter=part==1 ? new Vector3(.18f*((float)rng.NextDouble()-.5f),0,.18f*((float)rng.NextDouble()-.5f)) : Vector3.zero;
+                    // Piles contain nine strips of seven vertices, in face order.
+                    int vCount=part==1 && light ? 28 : t.V.Length;
+                    for(int k=0;k<vCount;k++)
                     {
-                        if(part==2 && rng.Next(light ? 23 : 13)!=0) continue;
-                        Template t=part==0 ? grass[light ? 3 : rng.Next(3)] : part==1 ? piles : flowers;
-                        int offset=verts.Count;
-                        Quaternion turn=part==1 ? Quaternion.Euler(0,(float)rng.NextDouble()*360,0) : rot;
-                        float size=part==1 ? .88f+.3f*(float)rng.NextDouble() : 1;
-                        Vector3 scatter=part==1 ? new Vector3(.091f*Mathf.Sin(i*1.24f),0,.089f*Mathf.Cos(i*.736f)) : Vector3.zero;
-                        int vCount=part==1 && light ? 28 : t.V.Length;
-                        for(int k=0;k<vCount;k++)
-                        {
-                            Vector3 v=turn*t.V[k];
-                            Color32 color=t.C[k];
-                            if(part==0)
-                            {
-                                v.y*=h;
-                                Color c=Color.Lerp(Roots[g.Region,type],Tops[g.Region,type],v.y*1.51f+.035f);
-                                c*=sat*(color.r/255f);
-                                color=c;
-                            }
-                            else if(part==2) { v*=.97f; v.y*=h; }
-                            else { v=v*size+scatter;
-                                if(type==2) color=new Color32(255,(byte)(color.g*.82f),66,255);
-                                else if(type==1) color=new Color32((byte)(color.r*.72f),color.g,(byte)(color.g*.72f),255); }
-                            color.a=(byte)(part==1 ? 0 : 255);
-                            verts.Add(center+v); uvs.Add(uv); colors.Add(color);
-                        }
-                        foreach(int k in t.T) if(k<vCount) indices.Add(k+offset);
+                        Vector3 v=turn*t.V[k];
+                        Color32 color=t.C[k];
+                        if(part==0) { v.y*=h; color.r=(byte)(color.r*sat); }
+                        else if(part==2) { v*=.97f; v.y*=h; }
+                        else v=v*size+scatter;
+                        color.a=(byte)(part==1 ? 0 : part==2 ? 128 : 255);
+                        verts.Add(center+v); uvs.Add(uv); colors.Add(color);
                     }
+                    foreach(int k in t.T) if(k<vCount) indices.Add(k+offset);
                 }
-                if(verts.Count==0) continue;
-                var mesh=new Mesh{name="Meadow"};
-                mesh.SetVertices(verts); mesh.SetUVs(0,uvs); mesh.SetColors(colors);
-                mesh.SetTriangles(indices,0);
-                var bounds=mesh.bounds; bounds.Expand(1); mesh.bounds=bounds;
-                mesh.UploadMeshData(true);
-                batches.Add(mesh);
-                Place(root,"Seedbed",Vector3.zero,1,0,surface,false,mesh);
             }
+            var mesh=new Mesh{name=light ? "Field / distant" : "Field / near"};
+            mesh.SetVertices(verts); mesh.SetUVs(0,uvs); mesh.SetColors(colors);
+            mesh.SetTriangles(indices,0);
+            var bounds=mesh.bounds; bounds.Expand(1.5f); mesh.bounds=bounds;
+            mesh.UploadMeshData(true);
+            return tiles[detail,variant]=mesh;
         }
         // A single lightweight batch for the nearest approaching harbor.
         // Look up the archived cuts without bringing another island online.
@@ -163,7 +202,7 @@ namespace Windwick
             byte lay=animate ? status[i].a : (byte)128;
             if(animate && bed==Bed.Loose) lay=(byte)(128+120*Mathf.Cos((g.Heading+36)*Mathf.Deg2Rad));
             status[i]=new Color32((byte)(bed==Bed.Growing ? g.Split(i) ? 38 : 0 : bed==Bed.Loose ? 128 : 255),
-                progress,(byte)(g.Planted(i) ? 255 : 0),lay);
+                progress,(byte)(g.Planted(i) ? 129+63*g.Breed(i) : 0),lay);
             dirty=true;
         }
         public void Flush()
@@ -181,7 +220,6 @@ namespace Windwick
         }
         public void Release()
         {
-            foreach(var mesh in batches) Object.Destroy(mesh);
             Object.Destroy(surface); Object.Destroy(mask);
         }
     }

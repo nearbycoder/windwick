@@ -8,7 +8,7 @@ namespace Windwick
     public static class Models
     {
         static readonly Dictionary<string,Mesh> meshes = new Dictionary<string,Mesh>();
-        public static Material Coast, Enamel, Lawn, Sky, Sea, Glow;
+        public static Material Coast, Enamel, Machine, Lawn, Sky, Sea, Glow, Beam;
         public static Material Surface(string name) => new Material(Resources.Load<Shader>("Light/"+name));
         public static Mesh Get(string id) => meshes[id];
 
@@ -52,7 +52,8 @@ namespace Windwick
             Coast.enableInstancing=SystemInfo.supportsInstancing;
             Lawn=Surface("Coast"); Lawn.SetFloat("_Lawn",1);
             Enamel=Surface("Coast"); Enamel.SetFloat("_Tool",1);
-            Sky=Surface("Sky"); Sea=Surface("Sea"); Glow=Surface("Glow");
+            Machine=new Material(Enamel);
+            Sky=Surface("Sky"); Sea=Surface("Sea"); Glow=Surface("Glow"); Beam=Surface("Beam");
         }
 
         public static Transform Place(Transform parent,string name,Vector3 pos, float scale=1,

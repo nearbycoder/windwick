@@ -37,8 +37,20 @@ namespace Windwick
             Show(Page.Workshop); yield return Photo("Store");
             Show(Page.Bagging); yield return Photo("Bagging"); Inspect();
             exhibit=1; yield return Photo("Workbench");
+            paintPreview=1; yield return Photo("Paint");
+            paintPreview=0;
             exhibit=3; orbitAngle=204; orbitTilt=32; yield return Photo("Vacuum");
             Show(Page.Field);
+            pace=tapTools=true; TrackPatch(); yield return Photo("Guide");
+            if(!eco) {
+                harbor.Release(); harbor=new Harbor(game,true);
+                yield return Photo("Eco");
+                harbor.Release(); harbor=new Harbor(game,false);
+            }
+            Show(Page.Chart); yield return Photo("Tracker");
+            Show(Page.Pause); yield return Photo("Settings");
+            if(trim || pull || moving) { Debug.LogError("Paused with a tool running"); Application.Quit(6); yield break; }
+            Show(Page.Field); pace=tapTools=false; focusBed=-1;
             // Compare the same swath before and after collection.
             raised=true; lift=1; trim=true; pull=false; yaw=0; pitch=28; quiet=true;
             for(int i=0;i<77;i++) {
@@ -147,6 +159,7 @@ namespace Windwick
                     if(i==15 && port==0) yield return Photo("Harvest");
                     if(i==27 && port==14) { Show(Page.Chart); yield return Photo("TallMap"); Show(Page.Field); }
                     if(i==27 && port==53) { Show(Page.Chart); yield return Photo("LastMap"); Show(Page.Field); }
+                    if(i==18 && port==4) { yaw=game.Heading-39; pitch=7; yield return new WaitForSecondsRealtime(.74f); yield return Photo("Courier"); }
                     if(i==12 && port==42) {
                         Show(Page.Workshop); yield return Photo("LateShop");
                         Show(Page.Bagging); yield return Photo("Fitted");
@@ -169,8 +182,14 @@ namespace Windwick
                 Debug.Log($"SURVEY port {port+1} lit={game.Lit} sold={game.Sold}, {frame} rendered frames in {Time.realtimeSinceStartup-start:0.000}s");
                 if(!game.Lit) {Application.Quit(2); yield break;}
                 Show(Page.Arrival);
+                if(port==0) yield return Photo("Beacon");
+                if(port==8) yield return Photo("Glass");
+                if(port==31) yield return Photo("Frost");
             }
+            Debug.Log($"Meadow shared vertices {Meadow.SharedVertices} across all ports");
             yield return Photo("Finale");
+            yield return new WaitForSecondsRealtime(1.25f);
+            yield return Photo("Return");
             Debug.Log($"Complete: {game.Time:F1}s, {game.Ranks} ranks, {game.Bagger} add-ons, {game.LifetimeSold} pressed");
             Application.Quit(0);
         }

@@ -8,22 +8,47 @@ Shader "Windwick/Grass" {
    CGPROGRAM
    #pragma target 3.0
    #pragma vertex vert
+   #pragma multi_compile_instancing
    #pragma fragment frag
    #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
    #include "UnityCG.cginc"
    float _Overview;
    #include "AutoLight.cginc"
    sampler2D _Beds;
+   float4 _MeadowSize;
+   half4 _Tip0,_Tip1,_Tip2,_Root0,_Root1,_Root2;
    float4 _Haze, _Wind, _Drive, _Mower, _Sun;
-   struct Input {float4 vertex:POSITION; half4 color:COLOR; float2 uv:TEXCOORD0;};
+   struct Input {float4 vertex:POSITION; half4 color:COLOR; float2 uv:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID};
    struct Out {float4 pos:SV_POSITION; half3 rgb:COLOR; float dist:TEXCOORD0; SHADOW_COORDS(1)};
    Out vert(Input v) {
+    UNITY_SETUP_INSTANCE_ID(v);
     Out o;
-    float4 bed=tex2Dlod(_Beds,float4(v.uv,0,0));
+    UNITY_INITIALIZE_OUTPUT(Out,o);
+    float3 origin=mul(unity_ObjectToWorld,float4(0,0,0,1)).xyz;
+    float2 center=origin.xz+v.uv;
+    float2 uv=center/_MeadowSize.xy+float2(.5,0);
+    float4 bed=tex2Dlod(_Beds,float4(uv,0,0));
     float state=bed.r;
-    bool pile=v.color.a<.5;
+    bool pile=v.color.a<.25;
     bool cut=state>.24;
-    float3 p=v.vertex.xyz;
+    if(bed.b<.23 || any(uv<0) || any(uv>=1) || (pile && (!cut || state>.75))) {
+        o.pos=float4(2,2,2,1);
+        return o;
+    }
+    float3 p=v.vertex.xyz+origin;
+    float patch=sin(dot(center,float2(.86,.52))+sin(center.y*.73))*sin(center.y*1.39);
+    bool gold=bed.b>.875;
+    bool special=bed.b>.625;
+    half3 base=v.color.rgb;
+    if(!pile) p.y*=1.025+.125*patch+(gold ? .1 : 0);
+    if(v.color.a>.75) {
+        half3 top=gold ? _Tip2.rgb : special ? _Tip1.rgb : _Tip0.rgb;
+        half3 root=gold ? _Root2.rgb : special ? _Root1.rgb : _Root0.rgb;
+        base=lerp(root,top,saturate(p.y*1.51+.035))*base.r*(1.04+.067*patch);
+    } else if(pile) {
+        if(gold) base=half3(1,base.g*.82,.26);
+        else if(special) base=half3(base.r*.72,base.g,base.g*.72);
+    }
     float h=max(p.y,0);
     float2 delta=p.xz-_WorldSpaceCameraPos.xz;
     float len=length(delta);
@@ -36,12 +61,9 @@ Shader "Windwick/Grass" {
     float contact=(1-smoothstep(span,span+.14,lateral))*(1-ramp)*smoothstep(-.36,0,longitudinal);
     contact*=step(.1,_Mower.x);
     if(pile) {
-        if(!cut || state>.75) p.y=-.5;
-        else {
-            float unfurl=1-smoothstep(.52,1,bed.g);
-            p.y*=unfurl;
-            p.y+=.086*sin(3.14159*unfurl);
-        }
+        float unfurl=1-smoothstep(.52,1,bed.g);
+        p.y*=unfurl;
+        p.y+=.086*sin(3.14159*unfurl);
     } else if(cut) {
         float drop=smoothstep(.38,1,bed.g);
         p.y*=lerp(.06,1,drop*drop);
@@ -56,13 +78,12 @@ Shader "Windwick/Grass" {
     p.y*=1-.954*contact;
     p.xz+=ahead*h*contact*.14;
     float tip=saturate(h*1.6);
-    float patch=sin(dot(p.xz,float2(.86,.52))+sin(p.z*.73))*sin(p.z*1.39);
-    o.rgb=v.color.rgb*(.80+.19*tip+.095*patch);
+    o.rgb=base*(.80+.19*tip+.095*patch);
     o.rgb=lerp(o.rgb,dot(o.rgb,half3(.28,.56,.16)).xxx,.105);
     o.rgb+=half3(.064,.054,.031)*tip*tip;
     // Diffuse skylight is lost between dense roots and under the standing row.
     if(!pile && !cut) o.rgb*=.74+.26*smoothstep(.04,.45,h);
-    if(pile) o.rgb=v.color.rgb*(.77+.38*saturate(h*7));
+    if(pile) o.rgb=base*(.77+.38*saturate(h*7));
     else if(cut) {
         float direction=bed.a-.5;
         half3 closeCut=lerp(half3(.12,.36,.18),half3(.32,.59,.27),tip);
@@ -70,12 +91,19 @@ Shader "Windwick/Grass" {
         o.rgb=lerp(closeCut,o.rgb,smoothstep(.38,1,bed.g));
         o.rgb+=half3(.23,.17,.03)*bed.g;
     }
+    // A soft light on the blade tips follows both edges of the fitted deck.
+    // This is a visual guide only, fading out several metres ahead.
+    if(_Mower.w>.5 && _Mower.x>.1 && !pile && !cut) {
+        half guide=1-smoothstep(.035,.154,abs(lateral-_Mower.x));
+        guide*=smoothstep(1.91,2.21,longitudinal)*(1-smoothstep(3.4,5.2,longitudinal));
+        o.rgb=lerp(o.rgb,half3(.85,1,.82),guide*tip*.65);
+    }
     o.dist=len*(1-_Overview);
     if(_Overview>.5) {
         if(cut) o.rgb=state<.75 ? half3(1,.91,.53) : half3(.13,.41,.31);
         else o.rgb*=1.20;
     }
-    v.vertex.xyz=p;
+    v.vertex.xyz=p-origin;
     o.pos=UnityObjectToClipPos(v.vertex);
     TRANSFER_SHADOW(o)
     return o;

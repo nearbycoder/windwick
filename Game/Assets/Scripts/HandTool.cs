@@ -22,7 +22,7 @@ namespace Windwick
         static readonly Vector3 FanPivot=new Vector3(0,.099f,.370f);
         static readonly Vector3 ReelPivot=new Vector3(0,-.015f,.400f);
 
-        static Transform Part(Transform root,string id,Vector3 point) => Place(root,id,point,1,0,Enamel);
+        static Transform Part(Transform root,string id,Vector3 point) => Place(root,id,point,1,0,Machine);
         sealed class Section
         {
             public readonly Transform Root;
@@ -100,6 +100,12 @@ namespace Windwick
         void AnimateRig(float dt)
         {
             bool inspect=page==Page.Inspect;
+            int paint=inspect ? paintPreview : game.Finish;
+            if(paint!=shownPaint)
+            {
+                Machine.SetColor("_Paint",paint==0 ? Color.clear : Paints[paint]);
+                shownPaint=paint;
+            }
             bool chart=page==Page.Chart;
             bool show=!game.Afloat && page!=Page.Title && page!=Page.Reset && page!=Page.Arrival &&
                 !(chart && worldMap) && !game.NearDock;
@@ -107,7 +113,8 @@ namespace Windwick
             Vector3 forward=direction*Vector3.forward,basePoint=new Vector3(game.X,0,game.Z);
             show=show && MowerClear(forward);
             Shader.SetGlobalVector("_Drive",new Vector4(game.X,game.Z,forward.x,forward.z));
-            Shader.SetGlobalVector("_Mower",new Vector4(show && !chart ? game.Radius : 0,trim ? 1:0,pull || game.AutoBag && trim ? 1:0,0));
+            Shader.SetGlobalVector("_Mower",new Vector4(show && !chart ? game.Radius : 0,trim ? 1:0,pull || game.AutoBag && trim ? 1:0,
+                pace && Playing && !quiet ? 1 : 0));
             show|=inspect;
             if(rig.gameObject.activeSelf!=show) rig.gameObject.SetActive(show);
             // Keep the dial current while parked, including during an unload.

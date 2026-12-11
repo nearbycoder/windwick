@@ -4,7 +4,21 @@ namespace Windwick
 {
     public sealed partial class Voyage
     {
-        ulong signals;
+        ulong signals, clean;
+        public int PressedAt(int p) => p==Port ? Sold : archive[p]?.Sold ?? 0;
+        public bool CleanSweep(int p) => (clean & (1UL<<p))!=0;
+        public int Sweeps {
+            get { int n=0; for(ulong b=clean;b!=0;b&=b-1)n++; return n; }
+        }
+        public int Finish {get; private set;}
+        public static readonly string[] Finishes={"Harbor teal","Vermilion","Indigo","Olive","Aubergine","Copper","Porcelain"};
+        public static readonly int[] SweepGoals={0,1,2,4,8,16,27};
+        public bool Paint(int finish)
+        {
+            if((uint)finish>=Finishes.Length || Sweeps<SweepGoals[finish]) return false;
+            Finish=finish;
+            return true;
+        }
         public bool Powered(int island) => (signals & (1UL<<island))!=0;
         public int Lights
         {
@@ -38,10 +52,19 @@ namespace Windwick
                 return -1;
             }
         }
+        public void CycleDestination()
+        {
+            for(int step=1;step<=Stages;step++)
+            {
+                int p=(Destination+step)%Stages;
+                if(!Powered(p) && (p!=Port || Afloat || Lights==Stages-1)) { Destination=p; return; }
+            }
+        }
         public void MarkPort(int p) { if((uint)p<Stages) Destination=p; }
         public bool Board()
         {
             if(Afloat || !NearDock) return false;
+            if(manifest>0) Unload(true);
             if(Bag>0) Unload(false);
             if(Destination==Port) Destination=NextPort;
             BoatX=Coast.CX; BoatZ=Coast.DockZ;
@@ -82,13 +105,13 @@ namespace Windwick
             }
             return true;
         }
-        public void Helm(float rudder,float thrust,bool fast)
+        public void Helm(float rudder,float thrust,bool fast,bool brake=false)
         {
             if(!Afloat || !(Math.Abs(rudder)<=1 && Math.Abs(thrust)<=1)) return;
             Ticks++;
             Course=(Course+rudder*Tick*(116-38*Math.Abs(Speed)/TopSpeed)+360)%360;
-            float wanted=thrust*(thrust<0 ? 8 : fast ? TopSpeed : TopSpeed*.67f);
-            float delta=Tick*(thrust==0 || wanted*Speed<0 ? 17 : 10);
+            float wanted=brake ? 0 : thrust*(thrust<0 ? 8 : fast ? TopSpeed : TopSpeed*.67f);
+            float delta=Tick*(brake ? 48 : thrust==0 || wanted*Speed<0 ? 17 : 10);
             Speed+=Math.Max(-delta,Math.Min(delta,wanted-Speed));
             float x=BoatX+Speed*Tick*(float)Math.Sin(Course*Math.PI/180);
             float z=BoatZ+Speed*Tick*(float)Math.Cos(Course*Math.PI/180);
@@ -103,6 +126,7 @@ namespace Windwick
         sealed class Record
         {
             public byte[] Data;
+            public int Sold;
             public float Work,PostX,PostZ;
             public bool PostUp;
         }
@@ -113,7 +137,7 @@ namespace Windwick
             var bytes=new byte[(Cells+3)/4];
             for(int i=0;i<Cells;i++)
                 bytes[i/4]|=(byte)((split[i] ? 2 : (int)field[i])<<((i%4)*2));
-            archive[Port]=new Record{Data=bytes,Work=work,PostUp=PostUp,PostX=PostX,PostZ=PostZ};
+            archive[Port]=new Record{Data=bytes,Sold=Sold,Work=work,PostUp=PostUp,PostX=PostX,PostZ=PostZ};
         }
         void RecallIsland()
         {

@@ -11,7 +11,7 @@ namespace Windwick
     public struct Controls
     {
         public float X, Z, Heading;
-        public bool Trim, Pull, Run, Interact, Send;
+        public bool Trim, Pull, Run, Interact, Send, Pace;
     }
     public sealed partial class Voyage
     {
@@ -54,10 +54,19 @@ namespace Windwick
         public float Heading {get; private set;}
         public int Cash {get; private set;}
         public int Sold {get; private set;}
-        public int Bag {get; private set;}
-        public int BagValue {get; private set;}
+        public int Packed {get; private set;}
+        public int Bag => Packed-manifest;
+        public int PackedValue {get; private set;}
+        public int BagWorth => bagTokens+(Bag==Capacity ? bagTokens/5 : 0);
+        public int FlightWorth {
+            get {
+                int value=PackedValue-bagTokens;
+                return value+(manifest>0 && manifest==flightCapacity ? value/5 : 0);
+            }
+        }
+        int bagTokens;
         public int Loose {get; private set;}
-        public int Cut => Sold + Bag + Loose;
+        public int Cut => Sold + Packed + Loose;
         public int Contacts {get; private set;}
         public long Ticks {get; private set;}
         public float Time => Ticks/50f;
@@ -81,7 +90,7 @@ namespace Windwick
         byte[] breed;
         bool[] split;
         public bool Split(int i) => split[i];
-        int manifest;
+        int manifest, flightCapacity;
         public int InFlight => manifest;
         int[] cargo;
         float stroke, vacuum, bee, windCharge;
@@ -97,13 +106,13 @@ namespace Windwick
         {
             Port = port;
             field = new Bed[Cells];
-            breed = new byte[Cells]; split=new bool[Cells]; manifest=0;
+            breed = new byte[Cells]; split=new bool[Cells]; manifest=flightCapacity=0;
             cargo = new int[Cells];
             UpdateMotor();
             work=Reservoir; rover=active=0;
             RoverX=2; RoverZ=-1; PostUp=false; Special=false;
             Quota=SpecialtySold=SpecialtyBag=0;
-            Bag = BagValue = Sold = Loose = Contacts = 0;
+            Packed = PackedValue = bagTokens = Sold = Loose = Contacts = 0;
             X = 0; Z = -1.24f; Heading = 0;
             stroke = vacuum = bee = Transit = Gust = windCharge = 0;
             Lit = false;
@@ -137,8 +146,38 @@ namespace Windwick
             var r=archive[port];
             return r==null || (r.Data[cell/4]&(1<<(cell%4*2)))==0;
         }
+        // Only called on a request or after the selected patch is gathered.
+        // The scan always returns a real, currently harvestable bed.
+        public int FindPatch(bool objective)
+        {
+            int best=-1;
+            float score=float.MaxValue;
+            bool pins=objective && Contacts<Pins.Length;
+            bool special=objective && !pins && NeedsType;
+            void Consider(int i)
+            {
+                if(!Planted(i) || field[i]>=Bed.Packed || special && breed[i]!=Variety) return;
+                float x=BedX(i)-X,z=BedZ(i)-Z,d=x*x+z*z;
+                if(d>=score) return;
+                best=i; score=d;
+            }
+            if(pins) foreach(int pin in Pins) Consider(pin);
+            else {
+                int col=(int)Math.Floor((X+Half)/Pitch),row=(int)Math.Floor(Z/Pitch);
+                // Outside the square no centre can be closer than radius * pitch.
+                for(int r=5;r<=640;r*=2)
+                {
+                    int left=Math.Max(0,col-r), right=Math.Min(Width-1,col+r);
+                    int low=Math.Max(0,row-r), high=Math.Min(Depth-1,row+r);
+                    for(int y=low;y<=high;y++)
+                        for(int x=left;x<=right;x++) Consider(y*Width+x);
+                    if(score<=r*r*Pitch*Pitch || left==0 && right==Width-1 && low==0 && high==Depth-1) break;
+                }
+            }
+            return best;
+        }
         public bool NeedsType => SpecialtySold+SpecialtyBag<Quota;
-        public bool NeedCrop(int i) => Sold+Bag<Goal || (NeedsType && breed[i]==Variety);
+        public bool NeedCrop(int i) => Sold+Packed<Goal || (NeedsType && breed[i]==Variety);
         public bool Tough(int i) => Port>0 && breed[i]!=0 && !Special && (level[0]<3+Region*5 || Leg==4 || Leg==5);
 
         void FollowTrail()
@@ -171,6 +210,9 @@ namespace Windwick
             active=c.Trim ? 1.2f : Math.Max(0,active-Tick);
             Heading = float.IsNaN(c.Heading) || float.IsInfinity(c.Heading) ? 0 : c.Heading%360;
             float speed=(c.Run ? 6.45f : 4.25f)*(Gust>0 ? 1.27f : 1)*(1+.39f*Rise(level[5],24));
+            // Leave time for a second stroke when the cutting reserve runs low.
+            // At the top of the reserve (and off the crop) the governor is idle.
+            if(c.Pace && c.Trim) speed*=Math.Min(1,.08f+work/(Reservoir*.67f));
             float d = Math.Max(1,(float)Math.Sqrt(c.X*c.X+c.Z*c.Z));
             if(d<1e6f)
             {
@@ -202,7 +244,8 @@ namespace Windwick
             }
             if(helper>=2 && Transit==0 && Bag>0 && (Bag>=Capacity || c.Send))
             {
-                manifest=Bag;
+                manifest=Bag; bagTokens=0;
+                flightCapacity=Capacity;
                 Transit=FlightAt(helper);
             }
 
@@ -227,7 +270,7 @@ namespace Windwick
                 Sweep(X+dx*1.36f,Z+dz*1.36f,Math.Max(PullRadius,Radius+.24f),true,6+Level(Module.Fan)*6,Handler.Mower,dx,dz);
                 vacuum=.065f;
             }
-            if(helper>0 && bee<=0 && Loose>0)
+            if(helper>0 && Transit==0 && bee<=0 && Loose>0)
             {
                 Sweep(X,Z,1.65f+3.8f*Rise(helper,6)+1.67f*Rise(level[2],8),true,4*helper+Level(Module.Fan)*2,Handler.Courier);
                 bee=.12f;
@@ -273,14 +316,7 @@ namespace Windwick
                 if(pull)
                 {
                     if(Bag==Capacity) return hits;
-                    cargo[Bag++]=i; BagValue+=Value(i);
-                    Loose--; field[i]=Bed.Packed;
-                    if(Variety>0 && breed[i]==Variety) SpecialtyBag++;
-                    if(Array.IndexOf(Pins,i)>=0)
-                    {
-                        Contacts++;
-                        Notice?.Invoke($"Brass contact recovered   {Contacts} / {Pins.Length}");
-                    }
+                    Pack(i);
                 }
                 else
                 {
@@ -295,30 +331,54 @@ namespace Windwick
                     Loose++; field[i]=Bed.Loose;
                 }
                 Changed?.Invoke(i,field[i],handler);
+                // The fitted chute captures the fresh cut before the suction
+                // brush looks for old clippings, even on a one-tick tap.
+                if(!pull && handler==Handler.Mower && AutoBag && Bag<Capacity) {
+                    Pack(i);
+                    Changed?.Invoke(i,Bed.Packed,handler);
+                }
                 if(++hits==limit) return hits;
             }
             return hits;
         }
+        void Pack(int i)
+        {
+            cargo[Packed++]=i; PackedValue+=Value(i); bagTokens+=Value(i);
+            Loose--; field[i]=Bed.Packed;
+            if(Variety>0 && breed[i]==Variety) SpecialtyBag++;
+            if(Array.IndexOf(Pins,i)<0) return;
+            Contacts++;
+            Notice?.Invoke($"Brass contact recovered   {Contacts} / {Pins.Length}");
+        }
         void Unload(bool flight)
         {
-            if(Bag==0) return;
-            bool wasReady=Ready;
+            // Packed cargo is a queue. Bumble owns the prefix until landing.
             int quantity=flight ? manifest : Bag;
+            if(quantity==0) return;
+            bool wasReady=Ready;
+            int payout=flight ? FlightWorth : BagWorth;
+            int start=flight ? 0 : manifest;
             int value=0;
             for(int i=0;i<quantity;i++)
             {
-                value+=Value(cargo[i]); field[cargo[i]]=Bed.Delivered;
-                if(Variety>0 && breed[cargo[i]]==Variety) { SpecialtySold++; SpecialtyBag--; }
+                int id=cargo[start+i];
+                value+=Value(id); field[id]=Bed.Delivered;
+                if(Variety>0 && breed[id]==Variety) { SpecialtySold++; SpecialtyBag--; }
             }
-            Array.Copy(cargo,quantity,cargo,0,Bag-quantity);
-            Bag-=quantity; BagValue-=value;
-            bool full=quantity==Capacity;
-            int payout=value+(full ? value/5 : 0);
+            if(flight) Array.Copy(cargo,quantity,cargo,0,Packed-quantity);
+            Packed-=quantity; PackedValue-=value;
+            bool full=quantity==(flight ? flightCapacity : Capacity);
+            if(!flight) bagTokens=0;
             Cash+=payout; Sold+=quantity; LifetimeSold+=quantity; Turnovers++;
             Delivered?.Invoke(flight);
             Notice?.Invoke((flight ? "Bumble delivered" : "Pressed")+$"   {quantity}    +{payout} tokens"+(full?"   (+20%)":""));
-            Transit=0; manifest=0;
+            if(flight) { Transit=0; manifest=flightCapacity=0; }
             if(!wasReady && Ready) Notice?.Invoke("Power restored!   Light the relay");
+            if(Sold==Count && !CleanSweep(Port)) {
+                clean|=1UL<<Port;
+                int reward=Array.IndexOf(SweepGoals,Sweeps);
+                Notice?.Invoke(reward>0 ? "Clean sweep!    "+Finishes[reward]+" paint unlocked" : "Clean sweep!    Every cutting delivered");
+            }
         }
     }
 }

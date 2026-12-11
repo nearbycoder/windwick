@@ -603,8 +603,61 @@ def bee():
     lathe((0,42,166),Z,[(0,37),(22,37),(34,30),(39,18)], [CORAL,GOLD,LEMON],16)
 
 
+def impeller():
+    # The leading edge of each fan blade sits above the trailing edge.
+    drum(V(),Z,24,22,IRON,3,16)
+    for j in range(5):
+        r=Matrix.Rotation(j*TAU/5,3,'Z')
+        box(r@V((71,0,0)),(111,23,5),GRIP,2,r@Matrix.Rotation(.27,3,'X'),1)
+        box(r@V((118,0,0)),(11,23,6),SUN,1,r@Matrix.Rotation(.27,3,'X'),1)
+    bolt(Z*11,Z,10,STEEL)
+
+
+def courier():
+    # Gold stripes retain the workshop badge's colours. The cargo basket
+    # connects to the underside of the blower at z = -143 mm.
+    box((0,0,-18),(343,465,251),DARK,76,seg=5)
+    box((0,0,36),(348,477,189),SUN,65,seg=5)
+    box((0,16,107),(283,353,75),GOLD,36,seg=4)
+    for y in (-53,39,126):
+        box((0,y,136),(245,37,24),GRIP,10,seg=2)
+    for s in (-1,1):
+        box((s*164,23,-35),(30,276,116),OCEAN,13,seg=2)
+        for j in range(8):
+            box((s*180,112-24*j,-37),(8,12,64),INK,3,seg=1)
+        for t in (-1,1):
+            hub=V((354*s,214*t,117))
+            start=V((112*s,106*t,28))
+            hose([start,start.lerp(hub,.46),hub-Z*29],19,IRON,9)
+            hose([start-Z*24,start.lerp(hub,.4)-Z*19,hub-Z*31],8,DARK,7)
+            ring(hub,Z,151,56,13,DARK,28)
+            ring(hub+Z*23,Z,153,12,16,SUN,28)
+            ring(hub-Z*23,Z,152,6,14,TEAL,28)
+            drum(hub-Z*21,Z,27,26,TEAL,3,16)
+            for j in range(3):
+                u=V((sin(j*TAU/3),cos(j*TAU/3),0))
+                drum(hub-Z*21+u*80,u,5,126,STEEL,n=6)
+            box(hub+X*s*150,(12,52,25),CORAL if s<0 else GLOW,4,seg=1)
+        hose([(110*s,131,-92),(161*s,135,-200),(161*s,101,-222),
+              (161*s,-118,-222),(135*s,-154,-99)],10,STEEL,8,19)
+        drum((161*s,10,-222),Y,14,177,GRIP,2,10)
+    # Survey camera, running lights and lifting shackle.
+    drum((0,-238,11),Y,66,32,DARK,5)
+    drum((0,-255,11),Y,50,14,STEEL,3)
+    drum((0,-265,11),Y,41,11,OCEAN,4)
+    drum((0,-271,11),Y,26,6,INK,2)
+    drum((-13,-275,22),Y,7,3,SKY,n=10)
+    for s in (-1,1):
+        box((102*s,-236,34),(43,14,21),IVORY,6)
+    ring((0,16,-146),Z,132,24,17,IRON)
+    ring((0,12,161),Y,38,11,9,STEEL,16)
+
+
 if __name__ == '__main__':
     pack.begin()
-    bee()
+    courier()
     pack.capture('bee')
+    pack.begin()
+    impeller()
+    pack.capture('beeRotor')
     pack.save('equipment')
