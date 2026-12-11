@@ -1,0 +1,74 @@
+<p align="center"><img src="Game/Assets/Resources/Type/Wordmark.png" width="430" alt="Windwick"></p>
+<p align="center"><a href="https://nearbycoder.github.io/windwick/"><b>Play in your browser</b></a> · <a href="https://github.com/nearbycoder/windwick/releases/latest">Download a build</a> · <a href="Docs/Design.md">Design and playtesting</a></p>
+
+A storm cut the lighthouse cable. The islands have backup generators, but the ferry needs a clear line of lights all the way home. Harvest the wild meadows, press cuttings into fuel, and find the lost brass contacts. Take your motorboat anywhere in an open archipelago of **54 islands across nine regions**.
+
+![Approaching a harbor by motorboat](Docs/Approach.jpg)
+
+## How to play
+
+1. Walk into the grass. Hold the left mouse button to cut and the right to collect. Hold both to do a continuous pass.
+2. Bring the cuttings to the red press by the landing. A full load earns 20% more tokens. Gold grass is worth four times as much as ordinary grass.
+3. Open the workshop with **Tab**. Click **Fit** to spend tokens on a rank. Nothing buys itself. The workshop highlights the ranks required for the local relay. Spare ranks can be refunded.
+4. Cut and collect under the floating brass rings. Check **M** for the remaining contacts, fuel, special crop quota and equipment needs. Use **E** at the relay by the lighthouse.
+5. Follow the paved path south past the press. Step onto the wooden pier and press **E** to board. You can leave at any time. The harbor presses your remaining bag when you board.
+6. Select a destination with **M**. The dotted line suggests a course. Steer to any island's south pier and press **E** within eight metres to dock. Your equipment, tokens and progress stay with you. All 54 lights must be on to finish, in any order.
+
+![First-person harvesting with the field kit](Docs/Arrival.jpg)
+
+| Action | Desktop |
+| --- | --- |
+| Walk, run, look | WASD, Shift, mouse or arrow keys |
+| Cut, collect | Left and right mouse buttons or Space and F |
+| Board, dock, use relay or open nearby workshop | E |
+| Workshop from anywhere | Tab or B |
+| Switch wide cutter and regional attachment | R outside Kitehaven |
+| Send Bumble to sell a partial load | Q with Bumble rank 2 |
+| Place a field press at your feet | G with Dynamo rank 2 |
+| Local or world map | M |
+| Local map controls | Drag to pan, wheel to zoom, Q/E to rotate, right drag to tilt, Space to locate, Home to reset |
+| Boat throttle, reverse, steer, boost | W, S, A/D, Shift |
+| Hide HUD, pause | H, Escape |
+
+On touchscreens, play in landscape. Drag the left side to move, the right side to look, and hold **Trim** or **Pull**. Use **Board** and **Dock** by a pier. Drive with the left stick and push it all the way forward for boost. Pinch to zoom the island map. The pause menu includes Eco graphics, look speed and a camera motion toggle.
+
+The game saves locally during play, on purchases, when boarding or docking, and when pausing. Pick **Save & leave** before closing the browser. Saves belong to the current device and browser profile. Starting another season after the finale keeps your gear.
+
+![The island view shows cuts, contacts, the press, relay and boat](Docs/Chart.jpg)
+
+## Builds
+
+This is a silent gameplay preview. The soundtrack, effects and voice pass are deferred. The [release](https://github.com/nearbycoder/windwick/releases/latest) offers macOS, Linux, Windows, Android ARM64, WebGL and an unsigned iOS build. The macOS download is not notarized. The APK is a test build. iOS requires Apple signing and provisioning before it can run on a device. The web download needs an HTTP host that serves WebAssembly. The hosted game is ready to play on GitHub Pages.
+
+## Build from source
+
+Open **Game** in Unity **6000.3.29f1** with the desired platform modules installed. Open the Windwick scene and enter Play mode. The runtime constructs the scene from the game state when the player starts.
+
+The shell helpers default to a Unity Hub installation on macOS. Set UNITY to the editor executable and MONO_HOME to Unity's MonoBleedingEdge directory for a different location. Run one Unity build at a time.
+
+```sh
+Tools/test.sh
+Tools/unity.sh Mac
+Tools/survey.sh
+Tools/unity.sh Web
+Tools/unity.sh Linux
+Tools/unity.sh Windows
+Tools/unity.sh Android
+Tools/unity.sh IOS
+```
+
+Output goes to Builds. The iOS target generates the Xcode project in Builds/iOS. Choose your development team and provisioning settings in Xcode. The Web build includes the custom template and a .nojekyll file for static hosting.
+
+[Art](Art) contains the Blender 5.3 Python source. The exported meshes, icons and lettering are checked in, so Blender is optional for playing and building. Regenerate the art from the project root with Blender on PATH.
+
+```sh
+for kit in island flora biomes landmarks meadow equipment specials glove launch icons wordmark; do
+    blender -b -t 6 --factory-startup --python-exit-code 1 -P "Art/$kit.py" || exit 1
+done
+```
+
+[pack.py](Art/pack.py) exports indexed triangles, normals and colors. [Models.cs](Game/Assets/Scripts/Models.cs) reads the mesh packs. [The simulation](Game/Assets/Scripts/Core) runs independently of Unity so the same rules drive the player and the test pilot.
+
+## License
+
+Original Windwick code, art, and asset generators are available under the [MIT license](LICENSE). The bundled Nunito fonts are distributed under the [SIL Open Font License](Game/Assets/Resources/Type/OFL.txt). Unity and platform runtimes retain their own licenses.

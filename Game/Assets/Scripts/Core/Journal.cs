@@ -1,0 +1,157 @@
+using System;
+using System.IO;
+using System.Security.Cryptography;
+
+namespace Windwick
+{
+    public sealed partial class Voyage
+    {
+        // Offline integrity check for truncated saves and accidental edits.
+        // Derive inventory, contacts and field progress from unique bed IDs.
+        public string Save()
+        {
+            using(var stream=new MemoryStream())
+            using(var writer=new BinaryWriter(stream))
+            using(var hash=SHA256.Create())
+            {
+                writer.Write(0x57494E35); writer.Write(Season); writer.Write(Port);
+                writer.Write(Ticks); writer.Write(LifetimeSold); writer.Write(Turnovers);
+                writer.Write(Cash); writer.Write(Lit);
+                foreach(int v in level) writer.Write(v);
+                writer.Write(X); writer.Write(Z); writer.Write(Heading);
+                writer.Write(Gust); writer.Write(windCharge); writer.Write(Transit);
+                writer.Write(manifest);
+                writer.Write(work); writer.Write(Special); writer.Write(PostUp);
+                writer.Write(PostX); writer.Write(PostZ); writer.Write(RoverX); writer.Write(RoverZ);
+                writer.Write(stroke); writer.Write(vacuum); writer.Write(bee); writer.Write(rover); writer.Write(active);
+                for(int i=0;i<Cells;i++) writer.Write(split[i] ? (byte)4 : (byte)field[i]);
+                for(int i=0;i<Bag;i++) writer.Write((ushort)cargo[i]);
+                writer.Write(signals); writer.Write(Destination); writer.Write(Afloat);
+                writer.Write(BoatX); writer.Write(BoatZ); writer.Write(Course); writer.Write(Speed);
+                foreach(var island in archive)
+                {
+                    writer.Write(island!=null);
+                    if(island==null) continue;
+                    writer.Write(island.Work); writer.Write(island.PostUp);
+                    writer.Write(island.PostX); writer.Write(island.PostZ);
+                    // Pack runs of eight or more identical bytes (e.g. open
+                    // water or cut swaths). FF is reserved as the run marker.
+                    for(int j=0;j<island.Data.Length;)
+                    {
+                        byte b=island.Data[j]; int n=1;
+                        while(n<255 && j+n<island.Data.Length && island.Data[j+n]==b) n++;
+                        if(n>=8 || b==255) { writer.Write((byte)255); writer.Write((byte)n); writer.Write(b); }
+                        else writer.Write(island.Data,j,n);
+                        j+=n;
+                    }
+                }
+                writer.Write(hash.ComputeHash(stream.ToArray()));
+                return Convert.ToBase64String(stream.ToArray());
+            }
+        }
+        public static Voyage Load(string data)
+        {
+            if(string.IsNullOrEmpty(data) || data.Length>850000) return null;
+            try
+            {
+                var bytes=Convert.FromBase64String(data);
+                if(bytes.Length<100) return null;
+                using(var hash=SHA256.Create())
+                using(var r=new BinaryReader(new MemoryStream(bytes)))
+                {
+                    var digest=hash.ComputeHash(bytes,0,bytes.Length-32);
+                    for(int i=0;i<32;i++) if(bytes[bytes.Length-32+i]!=digest[i]) return null;
+                    if(r.ReadInt32()!=0x57494E35) return null;
+                    var g=new Voyage {Season=r.ReadInt32()};
+                    int p=r.ReadInt32();
+                    if((uint)p>=Stages || (uint)g.Season>10000) return null;
+                    g.Land(p);
+                    g.Ticks=r.ReadInt64(); g.LifetimeSold=r.ReadInt32(); g.Turnovers=r.ReadInt32();
+                    g.Cash=r.ReadInt32(); g.Lit=r.ReadBoolean();
+                    for(int k=0;k<Tracks;k++) if((uint)(g.level[k]=r.ReadInt32())>20000) return null;
+                    g.UpdateMotor();
+                    g.X=r.ReadSingle(); g.Z=r.ReadSingle(); g.Heading=r.ReadSingle();
+                    g.Gust=r.ReadSingle(); g.windCharge=r.ReadSingle(); g.Transit=r.ReadSingle();
+                    if(!(g.Coast.Walkable(g.X,g.Z) &&
+                        Math.Abs(g.Heading)<=360 && g.Time>=0 && g.Time<float.MaxValue &&
+                        g.Gust>=0 && g.Gust<=11 && g.windCharge>=0 && g.windCharge<1 &&
+                        g.Transit>=0 && g.Transit<=TransitMax && g.Cash>=0 && g.Turnovers>=0)) return null;
+                    g.manifest=r.ReadInt32();
+                    g.work=r.ReadSingle(); g.Special=r.ReadBoolean(); g.PostUp=r.ReadBoolean();
+                    g.PostX=r.ReadSingle(); g.PostZ=r.ReadSingle(); g.RoverX=r.ReadSingle(); g.RoverZ=r.ReadSingle();
+                    g.stroke=r.ReadSingle(); g.vacuum=r.ReadSingle(); g.bee=r.ReadSingle(); g.rover=r.ReadSingle(); g.active=r.ReadSingle();
+                    if(!(g.work>=0 && g.work<=Reservoir)) return null;
+                    for(int i=0;i<g.Cells;i++)
+                    {
+                        Bed b=g.field[i]=(Bed)r.ReadByte();
+                        if(!g.Planted(i) && b!=Bed.Growing) return null;
+                    if((byte)b==4) {g.split[i]=true; g.field[i]=Bed.Growing; continue;}
+                        if(b>Bed.Delivered) return null;
+                        if(b==Bed.Loose) g.Loose++;
+                        if(b==Bed.Packed)
+                        {
+                            if(g.Bag==g.Capacity) return null;
+                            g.cargo[g.Bag++]=i; g.BagValue+=g.Value(i);
+                        }
+                        if(b==Bed.Delivered) g.Sold++;
+                        if(g.Variety>0 && g.breed[i]==g.Variety) {
+                            if(b==Bed.Delivered) g.SpecialtySold++;
+                            if(b==Bed.Packed) g.SpecialtyBag++;
+                        }
+                    }
+                    var packed=new bool[g.Cells];
+                    for(int i=0;i<g.Bag;i++)
+                    {
+                        int id=r.ReadUInt16();
+                        if(id>=g.Cells || packed[id] || g.field[id]!=Bed.Packed) return null;
+                        packed[id]=true; g.cargo[i]=id;
+                    }
+                    if(g.manifest<0 || g.manifest>g.Bag || (g.manifest>0)!=(g.Transit>0)) return null;
+                    g.signals=r.ReadUInt64(); g.Destination=r.ReadInt32(); g.Afloat=r.ReadBoolean();
+                    g.BoatX=r.ReadSingle(); g.BoatZ=r.ReadSingle(); g.Course=r.ReadSingle(); g.Speed=r.ReadSingle();
+                    if((g.signals>>Stages)!=0 || g.Powered(p)!=g.Lit || (uint)g.Destination>=Stages ||
+                        g.Afloat && (!g.NearDock || g.Bag!=0 || !Navigable(g.BoatX,g.BoatZ) ||
+                        !(Math.Abs(g.Speed)<=30 && g.Course>=0 && g.Course<=360))) return null;
+                    long prior=0;
+                    for(int i=0;i<Stages;i++)
+                    {
+                        prior+=(long)g.Season*Route.Goal(i);
+                        if(!r.ReadBoolean()) {
+                            if(i!=p && g.Powered(i)) return null;
+                            continue;
+                        }
+                        if(i==p) return null;
+                        var v=new Record{Work=r.ReadSingle(),PostUp=r.ReadBoolean(),PostX=r.ReadSingle(),PostZ=r.ReadSingle()};
+                        if(!(v.Work>=0 && v.Work<=Reservoir)) return null;
+                        var coast=Coastline.At(i);
+                        int cells=coast.Soil.Length;
+                        v.Data=new byte[(cells+3)/4];
+                        for(int j=0;j<v.Data.Length;)
+                        {
+                            byte b=r.ReadByte();
+                            if(b!=255) { v.Data[j++]=b; continue; }
+                            int n=r.ReadByte(); b=r.ReadByte();
+                            if(n==0 || n>v.Data.Length-j) return null;
+                            while(n-->0) v.Data[j++]=b;
+                        }
+                        int sold=0;
+                        for(int j=0;j<cells;j++) {
+                            int state=(v.Data[j/4]>>((j%4)*2))&3;
+                            if(state!=0 && !coast.Soil[j]) return null;
+                            if(state==3) sold++;
+                        }
+                        if(g.Powered(i) && sold<Route.Goal(i)) return null;
+                        prior+=sold; g.archive[i]=v;
+                    }
+                    foreach(int pin in g.Pins) if(g.field[pin]>=Bed.Packed) g.Contacts++;
+                    if(r.BaseStream.Position!=bytes.Length-32 || (g.Lit && !g.Ready) ||
+                       g.LifetimeSold<prior+g.Sold || g.Turnovers>g.LifetimeSold ||
+                       g.Cash>g.LifetimeSold*53L || (g.Transit>0 && (g.Bag==0 || g.level[3]<2))) return null;
+                    return g;
+                }
+            }
+            catch(FormatException) { return null; }
+            catch(IOException) { return null; }
+        }
+    }
+}

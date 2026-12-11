@@ -1,0 +1,117 @@
+using System;
+
+namespace Windwick
+{
+    // The test pilot has perfect knowledge of the field, but no privileged
+    // actions. Purchases use Buy(), just like clicking a workshop button.
+    public sealed class Pilot
+    {
+        int target=-1, refresh;
+        public int Purchases;
+        public void Equip(Voyage g)
+        {
+            while(g.Buy(g.Suggested)) Purchases++;
+            if(g.Port>0 && !g.Special) g.ChangeTool();
+        }
+        int Find(Voyage g)
+        {
+            if(g.Sold+g.Bag>=g.Goal)
+                foreach(int pin in g.Pins) if(g.State(pin)<Bed.Packed) return pin;
+            int x=(int)((g.X+g.Half)/Voyage.Pitch),z=(int)(g.Z/Voyage.Pitch);
+            int nearest=-1;
+            float best=float.MaxValue;
+            for(int radius=5;radius<400;radius*=2)
+            {
+                for(int row=Math.Max(0,z-radius);row<=Math.Min(z+radius,g.Depth-1);row++)
+                for(int col=Math.Max(0,x-radius);col<=Math.Min(x+radius,g.Width-1);col++)
+                {
+                    int i=row*g.Width+col;
+                    if(!g.Planted(i) || g.State(i)>=Bed.Packed || !g.NeedCrop(i)) continue;
+                    float dx=g.BedX(i)-g.X,dz=g.BedZ(i)-g.Z;
+                    float d=dx*dx+dz*dz;
+                    if(g.State(i)==Bed.Loose) d*=.5f;
+                    if(d>=best) continue;
+                    best=d; nearest=i;
+                }
+                if(nearest>=0) break;
+            }
+            return nearest;
+        }
+        public Controls Drive(Voyage g)
+        {
+            bool full=g.Bag==g.Capacity;
+            bool send=g.Bag>0 && (full || (g.Sold<g.Goal && g.Sold+g.Bag>=g.Goal) ||
+                (g.SpecialtySold<g.Quota && !g.NeedsType));
+            float tx, tz;
+            if(g.Ready) { tx=0; tz=g.LampZ; }
+            else if(send && g.Level(Module.Bee)<2)
+            {
+                tx=Voyage.PressX; tz=Voyage.PressZ; target=-1;
+            }
+            else
+            {
+                if(target<0 || target>=g.Cells || g.State(target)>=Bed.Packed || refresh--<=0)
+                {
+                    target=Find(g); refresh=45;
+                }
+                if(target<0) return new Controls{Send=send};
+                tx=g.BedX(target); tz=g.BedZ(target);
+            }
+            float x=tx-g.X,z=tz-g.Z;
+            float dist=g.Distance(tx,tz);
+            if(g.NearPress && g.Z<Voyage.PressZ+.1f && tz>=0) x=3;
+            if(g.NearLight && !g.Ready && g.Z>g.LampZ && tz<g.Length) x=4;
+            return new Controls {X=x,Z=z,Heading=(float)(Math.Atan2(x,z)*180/Math.PI),
+                Reach=Math.Max(.23f,Math.Min(dist,1.25f)),Run=true,Trim=!g.Ready && !full,
+                Pull=true,Send=send,Interact=g.Ready && g.NearLight};
+        }
+    }
+}
+
+namespace Windwick
+{
+    // Use the same charted fairway as the player, then approach
+    // the selected pier from open water. Uses the same helm as a human.
+    public sealed class Navigator
+    {
+        int leg;
+        readonly Fairway path;
+        public Navigator(Voyage g,int port)
+        {
+            if(!g.Afloat) throw new InvalidOperationException("Board first");
+            g.MarkPort(port);
+            path=new Fairway(g.BoatX,g.BoatZ,port);
+        }
+        public bool Drive(Voyage g)
+        {
+            if(g.Dock==g.Destination) return g.Disembark();
+            float dx=path.X[leg]-g.BoatX,dz=path.Z[leg]-g.BoatZ;
+            double d=Math.Sqrt(dx*dx+dz*dz);
+            if(d<2 && leg+1<path.Count) {leg++; return false;}
+            double error=(Math.Atan2(dx,dz)*180/Math.PI-g.Course+540)%360-180;
+            float speed=Math.Abs(error)>18 ? 0 : Math.Min(1,(float)Math.Sqrt(d*22)/g.TopSpeed);
+            g.Helm((float)Math.Max(-1,Math.Min(1,error/3)),speed,true);
+            return false;
+        }
+    }
+}
+
+namespace Windwick
+{
+    public sealed class Crossing
+    {
+        readonly int target;
+        Navigator nav;
+        public Crossing(int port) { target=port; }
+        public bool Drive(Voyage g)
+        {
+            if(nav!=null) return nav.Drive(g);
+            if(g.Board()) { nav=new Navigator(g,target); return false; }
+            float x=-g.X,z=-10-g.Z;
+            if(g.Z>g.LampZ-.85f && Math.Abs(g.X)<1.1f) { x=2; z=-1; }
+            if(g.NearPress && g.Z>-4.5f) x=8;
+            g.Step(new Controls{X=x,Z=z,Run=true,Heading=180});
+            return false;
+        }
+    }
+}

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#0c2c36">
+  <meta name="description" content="Harvest 54 island meadows and rekindle a ferry route. Play Windwick in your browser or download a free build.">
+  <title>Windwick · Play</title>
+  <link rel="icon" href="bee.png">
+  <style>
+    * { box-sizing:border-box }
+    body { margin:0; background:#0b2832; color:#fcf7df; font:600 15px system-ui,sans-serif; overflow:hidden }
+    body,main { height:100dvh }
+    main { display:grid; grid-template-rows:1fr 48px }
+    section { position:relative; min-height:0; background:#10414b }
+    canvas { width:100%;height:100%;display:block;outline:none;touch-action:none }
+    #splash { position:absolute; inset:0; display:grid; align-content:center; justify-items:center; gap:18px;
+      background:radial-gradient(ellipse at 50% 42%,#31757b,#103541 80%) }
+    #splash img {width:min(58vw,520px)}
+    #splash[hidden] {display:none}
+    progress { width:min(45vw,320px);accent-color:#ffce52; height:12px }
+    #message {max-width:80vw;text-align:center}
+    footer { display:flex;align-items:center;padding:0 20px;gap:24px;font-size:14px }
+    a,button {color:#bce6db; text-decoration:none;font:inherit;cursor:pointer;border:none;background:transparent}
+    a:hover,button:hover {color:#ffce52}
+    footer strong {margin-right:auto;display:flex;align-items:center;gap:9px}
+    footer img {width:36px}
+    #rotate {display:none}
+    @media(max-height:560px) { main {grid-template-rows:1fr} footer{display:none} }
+    @media(orientation:portrait) and (pointer:coarse) {
+      #rotate {display:grid;place-content:center;position:absolute;inset:0;background:#103541;padding:24px;text-align:center}
+    }
+  </style>
+</head>
+<body>
+<main>
+  <section>
+    <canvas id="game" width="1280" height="760" tabindex="0" aria-label="Windwick game"></canvas>
+    <div id="splash"><img src="logo.png" alt="Windwick"><progress value="0" max="1"></progress><span id="message">Preparing the first meadow…</span></div>
+    <div id="rotate">Turn your device sideways to play Windwick.</div>
+  </section>
+  <footer>
+    <strong><img src="bee.png" alt="">Windwick</strong>
+    <a href="https://github.com/nearbycoder/windwick#how-to-play" target="_blank" rel="noopener">Controls</a>
+    <a href="https://github.com/nearbycoder/windwick/releases/latest" target="_blank" rel="noopener">Downloads</a>
+    <a href="https://github.com/nearbycoder/windwick" target="_blank" rel="noopener">Source</a>
+    <button type="button" id="full">Full screen ↗</button>
+  </footer>
+</main>
+<script src="Build/{{{ LOADER_FILENAME }}}"></script>
+<script>
+  const canvas = document.querySelector('#game');
+  const splash = document.querySelector('#splash');
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  canvas.addEventListener('click', () => canvas.focus());
+  createUnityInstance(canvas, {
+    dataUrl:'Build/{{{ DATA_FILENAME }}}',
+    frameworkUrl:'Build/{{{ FRAMEWORK_FILENAME }}}',
+    codeUrl:'Build/{{{ CODE_FILENAME }}}',
+    streamingAssetsUrl:'StreamingAssets',
+    companyName:'Windwick', productName:'Windwick', productVersion:'0.1.0',
+    devicePixelRatio:Math.min(devicePixelRatio,1.25)
+  },part => document.querySelector('progress').value=part).then(player=>{
+    splash.hidden=true;
+    document.querySelector('#full').onclick=()=>player.SetFullscreen(1);
+    canvas.focus();
+  }).catch(error=>{
+    document.querySelector('#message').textContent='Could not start the game. Try a browser with WebGL 2 or use Downloads below. '+error;
+  });
+</script>
+</body>
+</html>

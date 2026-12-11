@@ -1,0 +1,281 @@
+using UnityEngine;
+using static Windwick.Models;
+
+namespace Windwick
+{
+    public sealed partial class WindwickGame
+    {
+        static readonly Color Ink=RGB("103541"), Deep=RGB("0c2c36"), Gold=RGB("ffce52"),
+            Milk=RGB("fff9de"), Mint=RGB("83ebce"), Pale=RGB("c2dfd9"), Red=RGB("ff895f");
+        static Color Alpha(Color c,float a) { c.a=a; return c; }
+        static readonly Color Panel=Alpha(Deep,.91f);
+        Font book,heavy;
+        Texture2D logo,shade,mark,helperIcon,pressIcon,relayIcon;
+        Texture2D[] badges;
+        GUIStyle label;
+        float W,H,scale;
+        int fingerMove=-1,fingerAim=-1;
+        Vector2 pad,origin;
+        void InitArt()
+        {
+            heavy=Resources.Load<Font>("Type/Heavy"); book=Resources.Load<Font>("Type/Book");
+            logo=Resources.Load<Texture2D>("Type/Wordmark");
+            mark=Icon("mark"); helperIcon=Icon("bee"); pressIcon=Icon("press"); relayIcon=Icon("relay");
+            badges=new[]{Icon("head"),Icon("bag"),Icon("fan"),helperIcon,Icon("cart"),relayIcon};
+            PrepareOverlay();
+            shade=new Texture2D(128,1,TextureFormat.RGBA32,false);
+            shade.wrapMode=TextureWrapMode.Clamp;
+            for(int i=0;i<128;i++) shade.SetPixel(i,0,Alpha(Deep,Mathf.SmoothStep(.68f,0,i/127f)));
+            shade.Apply();
+        }
+        Texture2D Icon(string id) => Resources.Load<Texture2D>("Icons/"+id);
+        static void Box(float x,float y,float w,float h,Color c,float r=0)
+        {
+            if(w<=0 || h<=0) return;
+            GUI.DrawTexture(new Rect(x,y,w,h),Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,c,0,Mathf.Min(r,Mathf.Min(h,w)*.5f));
+        }
+        static void Image(Texture tex,float x,float y,float size)
+        {
+            if(tex) GUI.DrawTexture(new Rect(x,y,size,size),tex,ScaleMode.ScaleToFit,true);
+            else Box(x+size*.14f,y+size*.14f,size*.72f,size*.72f,Gold,size);
+        }
+        void Text(float x,float y,float w,float h,string s,int size,Color c,bool bold=true,TextAnchor align=TextAnchor.MiddleLeft,bool wrap=false)
+        {
+            label.font=bold ? heavy : book;
+            label.fontSize=size; label.alignment=align; label.normal.textColor=c; label.wordWrap=wrap;
+            GUI.Label(new Rect(x,y,w,h),s,label);
+        }
+        void Mid(float x,float y,float w,float h,string s,int size,Color c,bool bold=true)
+            => Text(x,y,w,h,s,size,c,bold,TextAnchor.MiddleCenter);
+        bool Button(float x,float y,float w,float h,string title,bool primary=false,bool on=true,int size=21)
+        {
+            var rect=new Rect(x,y,w,h);
+            bool hover=on && rect.Contains(Event.current.mousePosition);
+            Color fill=primary ? Gold : RGB("225464");
+            if(hover) fill=Color.Lerp(fill,Color.white,.15f);
+            if(primary && on) Box(x,y+2,w,h,RGB("c78832"),h*.5f);
+            Box(x,y,w,h,on ? fill : RGB("294956"),h*.5f);
+            Mid(x,y,w,h,title,size,on ? primary ? Ink : Milk : Alpha(Pale,.65f));
+            return on && GUI.Button(rect,GUIContent.none,GUIStyle.none);
+        }
+        void Progress(float x,float y,float w,float h,float t,Color color)
+        {
+            Box(x,y,w,h,Alpha(Color.black,.34f),h);
+            Box(x,y,w*Mathf.Clamp01(t),h,color,h);
+        }
+        void Wallet(float x,float y)
+        {
+            Image(mark,x+26,y+5,28);
+            Text(x+60,y,104,38,game.Cash.ToString("N0"),19,Gold);
+        }
+        void OnGUI()
+        {
+            if(label==null) label=new GUIStyle{clipping=TextClipping.Clip};
+            Rect safe=Screen.safeArea;
+            if(safe.width<=0 || safe.height<=0) safe=new Rect(0,0,Screen.width,Screen.height);
+            scale=Mathf.Min(safe.width/1280f,safe.height/760f);
+            W=safe.width/scale; H=safe.height/scale;
+            GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,Screen.height-safe.yMax,0),Quaternion.identity,Vector3.one*scale);
+            GUI.depth=-1;
+            if(page==Page.Title) { Title(); return; }
+            if(Playing) { if(game.Afloat) SeaHud(); else Hud(); return; }
+            if(page==Page.Chart) { Chart(); return; }
+            if(page==Page.Arrival) { Arrival(); return; }
+            Box(-W,-H,W*3,H*3,Alpha(Deep,.35f));
+            if(page==Page.Workshop) Workshop();
+
+            if(page==Page.Pause) Pause();
+            if(page==Page.Reset) ResetPanel();
+        }
+        void Title()
+        {
+            GUI.DrawTexture(new Rect(-30,0,W*.72f,H),shade);
+            float x=W*.068f,y=H*.46f-181;
+            GUI.DrawTexture(new Rect(x-23,y,531,159),logo);
+            float button=y+288;
+            string story=hasJourney ? game.Won ? "The ferries are running. Return to port to begin another season." :
+                game.Afloat ? $"At sea near {game.Title}. {game.Lights} of 54 lights restored." :
+                $"Resume the voyage at {game.Title}.  {game.Sold:N0} cuttings pressed and {game.Contacts} of {game.Pins.Length} contacts found." :
+                "Mow wild meadows, refit your tools and sail between 54 islands. Relight the beacons to guide the ferry home.";
+            Text(x+5,y+154,420,119,story,22,Alpha(Deep,.9f),true,TextAnchor.MiddleLeft,true);
+            Text(x+4,y+152,420,119,story,22,Milk,true,TextAnchor.MiddleLeft,true);
+            if(Button(x+4,button,224,56,hasJourney ? "Continue" : "Begin voyage",true,true,22)) StartVoyage();
+            if(hasJourney && Button(x+242,button,164,56,"New voyage",false,true,21)) Show(Page.Reset);
+            #if !UNITY_WEBGL && !UNITY_ANDROID && !UNITY_IOS
+            FloatText(x+4,H-67,100,36,"Quit",17,Pale);
+            if(GUI.Button(new Rect(x+4,H-67,100,36),GUIContent.none,GUIStyle.none)) Application.Quit();
+            #endif
+        }
+        static bool Hit(float x,float y,float w,float h)
+            => GUI.Button(new Rect(x,y,w,h),GUIContent.none,GUIStyle.none);
+        static bool Hover(float x,float y,float w,float h)
+            => new Rect(x,y,w,h).Contains(Event.current.mousePosition);
+        void Sheet(float x,float y,float w,float h)
+        {
+            Box(x-3,y+6,w+6,h,Alpha(Deep,.19f),28);
+            Box(x-1,y-1,w+2,h+2,Alpha(Mint,.27f),24);
+            Box(x,y,w,h,Alpha(Night,.95f),23);
+        }
+        bool Close(float x,float y)
+        {
+            if(Hover(x,y,36,36)) Box(x,y,36,36,Hair,18);
+            Mid(x,y-1,36,36,"×",28,Soft,false);
+            return Hit(x,y,36,36);
+        }
+        void Workshop()
+        {
+            float x=(W-816)*.5f,y=(H-546)*.5f;
+            Sheet(x,y,816,546);
+            Text(x+29,y+14,350,48,"Workshop",29,White);
+            Text(x+29,y+58,654,25,game.Equipped ? "All required ranks fitted. Spend spare tokens on your next upgrades." :
+                "Fit the ranks marked in gold to power this beacon.",16,Soft,false);
+            Wallet(x+573,y+19);
+            if(Close(x+758,y+20)) Show(Page.Field);
+            string details="Full bags earn 20% more tokens. Refund a spare rank to change your setup.";
+            for(int i=0;i<Voyage.Tracks;i++)
+            {
+                Module id=(Module)i;
+                int tier=game.Level(id), price=game.Price(id), needed=game.Required(id);
+                bool required=tier<needed, afford=game.Cash>=price;
+                float yy=y+96+i*65;
+                bool hover=Hover(x+13,yy,790,65);
+                Box(x+27,yy,762,1,Hair);
+                if(hover) Box(x+14,yy+1,788,64,Alpha(Mint,.065f),13);
+                if(required) Box(x+14,yy+18,3,30,Gold,2);
+                Image(badges[i],x+29,yy+10,45);
+                Text(x+89,yy+6,193,30,Voyage.Modules[i],19,required?Gold:White);
+                Text(x+89,yy+32,204,24,required ? $"Rank {tier}   /   Need {needed}" : $"Rank {tier}",15,required ? Gold : Soft,false);
+                Text(x+266,yy+6,308,29,game.Item(id,1),18,White);
+                Text(x+266,yy+31,310,25,game.NextEffect(id),15,Pale,false);
+                if(hover) details="Equipped   "+game.Item(id)+"     ·     "+(required ? $"Beacon needs {Voyage.Modules[i]} rank {needed}" : "Each purchase adds one rank.");
+                if(tier>needed)
+                {
+                    bool refund=game.CanRefund(id);
+                    Mid(x+557,yy+13,78,39,"Refund",14,refund ? Soft : Alpha(Soft,.4f),false);
+                    if(Hover(x+557,yy+13,78,39)) details=refund ? "Return one spare rank for its full token price." : "This rank is in use by a delivery, your bag or another beacon.";
+                    if(refund && Hit(x+557,yy+13,78,39)) { game.Refund(id); Save(); }
+                }
+                float bx=x+646;
+                bool hot=afford && Hover(bx,yy+11,143,43);
+                Color color=required ? Gold : Accent;
+                Box(bx,yy+12,143,41,afford ? hot ? White : color : Alpha(Soft,.085f),22);
+                Text(bx+13,yy+12,33,41,"Fit",15,afford?Ink:Alpha(Soft,.62f));
+                Image(mark,bx+43,yy+22,21);
+                Text(bx+64,yy+12,68,41,price.ToString("N0"),15,afford?Ink:Soft,true,TextAnchor.MiddleCenter);
+                if(afford && Hit(bx,yy+9,143,47) && game.Buy(id)) Save();
+            }
+            Box(x+27,y+486,762,1,Hair);
+            Mid(x+19,y+495,778,38,details,15,Pale,false);
+        }
+        void Pause()
+        {
+            float x=W*.5f-320,y=H*.5f-230;
+            Sheet(x,y,640,460);
+            Text(x+32,y+17,320,48,"Logbook",29,White);
+            Text(x+353,y+20,256,40,"Progress saved",15,Accent,true,TextAnchor.MiddleRight);
+            Text(x+33,y+79,575,81,Route.Stories[game.Region],17,Soft,false,TextAnchor.UpperLeft,true);
+            Box(x+32,y+163,576,1,Hair);
+            Text(x+34,y+177,575,68,game.Afloat ?
+                (useTouch ? "Drive with the stick. Tap Map to set a destination and Dock at a pier." : "W / S   Throttle and reverse      A / D   Steer      Shift   Boost\nE   Dock at any pier      M   Choose destination      Tab   Upgrade") : useTouch ? "Drag left to move and right to look. Trim and pull beneath brass rings. Return to the press to earn tokens." :
+                "WASD   Walk      Shift   Run      Space   Trim      F   Collect      E   Use\nR   Attachment      Q   Courier      G   Field press      H   Hide HUD",
+                16,White,true,TextAnchor.MiddleLeft,true);
+            Box(x+32,y+258,576,1,Hair);
+            Text(x+34,y+275,220,34,$"Look speed    {sensitivity:0.0}x",17,Pale);
+            if(Button(x+501,y+275,47,34,"−",false,true,18)) sensitivity=Mathf.Max(.2f,sensitivity-.2f);
+            if(Button(x+558,y+275,47,34,"+",false,true,18)) sensitivity=Mathf.Min(3,sensitivity+.2f);
+            Text(x+34,y+321,224,37,"Camera motion",17,Pale);
+            if(Button(x+218,y+321,84,37,steady ? "Off":"On",false,true,16)) steady=!steady;
+            Text(x+375,y+321,126,37,"Graphics",17,Pale);
+            if(Button(x+504,y+321,100,37,eco ? "Eco" : "High",false,true,16))
+            {
+                eco=!eco; QualitySettings.antiAliasing=eco ? 0 : 4;
+                harbor.Release(); harbor=new Harbor(game,eco);
+            }
+            if(Button(x+34,y+391,189,45,"Resume",true,true,18)) { Save(); Show(Page.Field); }
+            if(Button(x+430,y+391,174,45,"Save & leave",false,true,17)) { Save(); Show(Page.Title); }
+        }
+        void ResetPanel()
+        {
+            float x=W*.5f-334,y=H*.5f-153;
+            Box(x,y,668,306,Panel,28);
+            Text(x+34,y+25,600,64,"Start a new voyage?",34,Milk);
+            Text(x+35,y+101,593,65,"This replaces your current voyage and all your upgrades.",21,Pale,false,TextAnchor.UpperLeft,true);
+            if(Button(x+34,y+205,283,60,"Keep current save",true)) Show(Page.Title);
+            if(Button(x+337,y+205,292,60,"Start over"))
+            {
+                game=new Voyage();
+                PlayerPrefs.DeleteKey(Slot); PlayerPrefs.DeleteKey(Slot+".backup");
+                LoadPort(); StartVoyage();
+            }
+        }
+        void Arrival()
+        {
+            GUI.DrawTexture(new Rect(-25,0,W*.68f,H),shade);
+            float x=W*.069f,y=H*.5f-160;
+            FloatText(x,y,480,28,$"BEACON   {game.Lights} / {Voyage.Stages}      ·      SEASON   {game.Season+1}",15,Accent);
+            FloatText(x,y+37,500,56,game.Won ? "The ferry is home" : game.Title+" shines",34,Milk);
+            string ending=game.Won ? "All 54 lamps burn above the channel. The first boat back brings the night crew, the mail and a fresh bag of seed." :
+                Route.Stories[game.NextPort/Route.Legs];
+            Text(x+1,y+110,455,104,ending,19,Deep,true,TextAnchor.UpperLeft,true);
+            Text(x,y+108,455,104,ending,19,White,true,TextAnchor.UpperLeft,true);
+            FloatText(x,y+214,473,39,$"{game.Sold:N0} cuttings pressed    ·    {game.Cut*100f/game.Count:0}% cut",18,Gold);
+            if(Button(x,y+274,302,51,game.Won ? "Plant another season" : "Return to the meadow",true,true,19)) {
+                if(game.Won) NewSeason();
+                else { Show(Page.Field); yaw=180; pitch=13; game.MarkPort(game.NextPort); Notify("Your boat is at the south pier"); }
+            }
+            if(Button(x+318,y+274,109,51,"Title",false,true,17)) Show(Page.Title);
+        }
+        void TouchHud()
+        {
+            if(Button(W-108,65,86,45,"Shop",false,true,18)) Show(Page.Workshop);
+            if(Button(W-203,65,84,45,"Map",false,true,18)) Show(Page.Chart);
+            if(Button(W-304,65,90,45,"Pause",false,true,18)) Show(Page.Pause);
+            if(game.Port>0 && Button(W-360,H-259,130,59,"Tool")) SwitchAttachment();
+            if(game.Level(Module.Dynamo)>=2 && Button(W-360,H-335,130,59,"Press")) FieldPost();
+            if(game.NearDock && Button(W-207,H-335,165,62,"Board",true)) DockAction();
+            if(!game.Lit && game.NearLight && game.Ready && Button(W-207,H-335,165,62,"Light",true)) useAction=true;
+            if(game.Level(Module.Bee)>=2 && Button(W-211,H-259,163,59,"Send")) sendAction=true;
+            var stick=fingerMove<0 ? new Vector2(157,H-184) : origin;
+            Box(stick.x-71,stick.y-71,142,142,Alpha(Deep,.31f),71);
+            Box(stick.x-32+pad.x*57,stick.y-32-pad.y*57,64,64,Alpha(Milk,.6f),32);
+            Box(W-327,H-175,118,118,trim ? Milk : Alpha(Gold,.83f),59);
+            Mid(W-327,H-175,118,118,"Trim",22,Ink);
+            Box(W-169,H-175,118,118,pull ? Milk : Alpha(Mint,.81f),59);
+            Mid(W-169,H-175,118,118,"Pull",22,Ink);
+        }
+        void TouchInput()
+        {
+            if(scale<=0) return;
+            trim=pull=false;
+            Rect safe=Screen.safeArea;
+            for(int i=0;i<Input.touchCount;i++)
+            {
+                var a=Input.GetTouch(i);
+                var pos=new Vector2(a.position.x-safe.x,safe.yMax-a.position.y)/scale;
+                if(a.phase==TouchPhase.Ended || a.phase==TouchPhase.Canceled)
+                {
+                    if(a.fingerId==fingerMove) { fingerMove=-1; pad=Vector2.zero; }
+                    if(a.fingerId==fingerAim) fingerAim=-1;
+                    continue;
+                }
+                if(a.fingerId!=fingerMove && a.fingerId!=fingerAim)
+                {
+                    if(pos.x>W-345 && pos.y>H-185)
+                    { trim|=pos.x<W-180; pull|=pos.x>=W-180; continue; }
+                    if(pos.y<231 || pos.x>W-375 && pos.y>H-348) continue;
+                    if(a.phase==TouchPhase.Began)
+                    {
+                        if(pos.x<W*.45f && fingerMove<0) { origin=pos; fingerMove=a.fingerId; }
+                        else if(fingerAim<0) fingerAim=a.fingerId;
+                    }
+                }
+                if(a.fingerId==fingerMove) pad=Vector2.ClampMagnitude(new Vector2(pos.x-origin.x,origin.y-pos.y)/74,1);
+                if(a.fingerId==fingerAim)
+                {
+                    yaw+=a.deltaPosition.x*sensitivity*.18f/scale;
+                    pitch=Mathf.Clamp(pitch-a.deltaPosition.y*sensitivity*.18f/scale,-70,79);
+                }
+            }
+        }
+    }
+}

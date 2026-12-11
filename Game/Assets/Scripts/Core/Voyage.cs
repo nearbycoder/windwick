@@ -1,0 +1,307 @@
+using System;
+
+
+namespace Windwick
+{
+    // A bed always progresses in one direction. Sell value and recovered parts
+    // belong to the bed, so they cannot be earned a second time.
+    public enum Bed : byte { Growing, Loose, Packed, Delivered }
+    public enum Module { Head, Satchel, Fan, Bee, Rover, Dynamo }
+    public struct Controls
+    {
+        public float X, Z, Heading, Reach;
+        public bool Trim, Pull, Run, Interact, Send;
+    }
+    public sealed partial class Voyage
+    {
+        public const float TransitMax=4.25f;
+        public const float Pitch = .43f, Tick = 1f / 50;
+        public const float PressX = -3.9f, PressZ = -2.35f;
+        public const int Stages=Route.Stops;
+        public const float Reservoir=32;
+        public int Region => Port/Route.Legs;
+        public int Leg => Port%Route.Legs;
+        public string Title => Route.Ports[Port];
+        public int Variety => Route.Variety(Port);
+        public int Quota {get; private set;}
+        public int SpecialtySold {get; private set;}
+        public int SpecialtyBag {get; private set;}
+        public int Port {get; private set;}
+        public int Season {get; private set;}
+        public int Width => Route.Width(Port);
+        public int Depth => Route.Depth(Port);
+        public float Half => Width * Pitch * .5f;
+        public float Length => Depth * Pitch;
+        public float LampZ => Length + 1.9f;
+        public int Count => Coast.Beds;
+        public int Cells => Width*Depth;
+        public Coastline Coast => Coastline.At(Port);
+        public bool Planted(int i) => Coast.Soil[i];
+        public int Goal => Route.Goal(Port);
+        public float RoverX {get; private set;}
+        public float RoverZ {get; private set;}
+        public float PostX {get; private set;}
+        public float PostZ {get; private set;}
+        public bool PostUp {get; private set;}
+        public void PlacePost()
+        {
+            if(level[5]<2 || Afloat) return;
+            PostX=X; PostZ=Z; PostUp=true;
+        }
+        public float X {get; private set;}
+        public float Z {get; private set;}
+        public float Heading {get; private set;}
+        public int Cash {get; private set;}
+        public int Sold {get; private set;}
+        public int Bag {get; private set;}
+        public int BagValue {get; private set;}
+        public int Loose {get; private set;}
+        public int Cut => Sold + Bag + Loose;
+        public int Contacts {get; private set;}
+        public long Ticks {get; private set;}
+        public float Time => Ticks/50f;
+        public float Gust {get; private set;}
+        public float Transit {get; private set;}
+        public int LifetimeSold {get; private set;}
+        public int Turnovers {get; private set;}
+        public bool Lit {get; private set;}
+        public bool HarvestReady => Sold >= Goal && Contacts == Pins.Length && SpecialtySold>=Quota;
+        public bool Ready => HarvestReady && Equipped;
+        public bool Won => Lights==Stages;
+        public bool NearPress => Distance(PressX, PressZ) <= 2.8f;
+        public bool NearLight => Distance(0,LampZ) <= 2.5f;
+        public int[] Pins {get; private set;}
+        public Action<int,Bed> Changed;
+        public Action<string> Notice;
+        float work, rover, active;
+        Bed[] field;
+        byte[] breed;
+        bool[] split;
+        public bool Split(int i) => split[i];
+        int manifest;
+        public int InFlight => manifest;
+        int[] cargo;
+        float stroke, vacuum, bee, windCharge;
+        public float Charge => windCharge;
+        public Bed State(int i) => field[i];
+        public int Breed(int i) => breed[i];
+        public float BedX(int i) => (i%Width + .5f) * Pitch - Half;
+        public float BedZ(int i) => (i/Width + .5f) * Pitch;
+        public int Value(int i) => (1 + Region + Math.Min(2,Port)) * (breed[i]==2 ? 4 : breed[i]==1 ? 2 : 1);
+        public float Distance(float x,float z) => (float)Math.Sqrt((x-X)*(x-X)+(z-Z)*(z-Z));
+        public Voyage() { Land(0); }
+        void Land(int port)
+        {
+            Port = port;
+            field = new Bed[Cells];
+            breed = new byte[Cells]; split=new bool[Cells]; manifest=0;
+            cargo = new int[Cells];
+            UpdateMotor();
+            work=Reservoir; rover=active=0;
+            RoverX=2; RoverZ=-1; PostUp=false; Special=false;
+            Quota=SpecialtySold=SpecialtyBag=0;
+            Bag = BagValue = Sold = Loose = Contacts = 0;
+            X = 0; Z = -1.24f; Heading = 0;
+            stroke = vacuum = bee = Transit = Gust = windCharge = 0;
+            Lit = false;
+            var rng = new Random(715 + Port*911 + Season*73);
+            Pins = new[]{(Depth/4)*Width + Width/4, (Depth/2)*Width+4*Width/5, (Depth*4/5)*Width+Width*2/5};
+            if(Route.PinCount(Port)==5) Pins=new[]{Pins[0],Pins[1],Pins[2],Width*(Depth/3)+Width/2,Width*(3*Depth/4)+Width/6};
+            for (int j=0;j<Pins.Length;j++)
+            {
+                Pins[j] += rng.Next(-3,4) + rng.Next(-3,4)*Width;
+                while(!Planted(Pins[j])) Pins[j]+=Pins[j]%Width<Width/2 ? 1 : -1;
+            }
+            for (int i=0;i<Cells;i++)
+            {
+                if(!Planted(i)) continue;
+                float x=BedX(i), z=BedZ(i);
+                breed[i]=Crop(Port,Season,x,z);
+                if(Variety>0 && breed[i]==Variety) Quota++;
+            }
+            Quota=Quota*4/5;
+        }
+        public static byte Crop(int port,int season,float x,float z)
+        {
+            int leg=port%6;
+            double a=leg==1 || leg==4 ? Math.Sqrt(x*x+z*z)*.92 : x*.73+z*.24;
+            double n=Math.Sin(a+port)+Math.Cos(z*.94-season+leg*x*.11)+.6*Math.Sin(x*1.6-z*.64+port/6);
+            return (byte)(n>1.78 ? 2 : n< -1.12 ? 1 : 0);
+        }
+        public bool Standing(int port,int cell)
+        {
+            if(port==Port) return field[cell]==Bed.Growing;
+            var r=archive[port];
+            return r==null || (r.Data[cell/4]&(1<<(cell%4*2)))==0;
+        }
+        public bool NeedsType => SpecialtySold+SpecialtyBag<Quota;
+        public bool NeedCrop(int i) => Sold+Bag<Goal || (NeedsType && breed[i]==Variety);
+        public bool Tough(int i) => Port>0 && breed[i]!=0 && !Special && (level[0]<3+Region*5 || Leg==4 || Leg==5);
+
+        void FollowTrail()
+        {
+            int n=level[4];
+            if(n==0) return;
+            float dx=X-RoverX,dz=Z-RoverZ;
+            float dist=(float)Math.Sqrt(dx*dx+dz*dz);
+            if(dist>2.1f)
+            {
+                float factor=Math.Min(1,(dist-2.1f)*.19f)/dist;
+                RoverX+=dx*factor; RoverZ+=dz*factor;
+            }
+            rover-=Tick;
+            if(rover<=0 && active>0)
+            {
+                if(work>=1) work-=Sweep(RoverX,RoverZ,RoverRadius,false,Math.Min((int)work,2+n));
+                Sweep(RoverX,RoverZ,RoverRadius+.48f,true,4+n);
+                rover=.20f-.12f*Rise(n,18);
+            }
+        }
+        // Fixed-size simulation steps cap displacement, strokes and pickups even on a slow frame.
+        public void Step(Controls c)
+        {
+            if(Afloat) return;
+            Ticks++;
+            work=Math.Min(Reservoir,work+Tick*FieldRate);
+            active=c.Trim ? 1.2f : Math.Max(0,active-Tick);
+            Heading = float.IsNaN(c.Heading) || float.IsInfinity(c.Heading) ? 0 : c.Heading%360;
+            float speed=(c.Run ? 6.45f : 4.25f)*(Gust>0 ? 1.27f : 1)*(1+.39f*Rise(level[5],24));
+            float d = Math.Max(1,(float)Math.Sqrt(c.X*c.X+c.Z*c.Z));
+            if(d<1e6f)
+            {
+                float nx=X+speed*Tick*c.X/d,nz=Z+speed*Tick*c.Z/d;
+                if(Coast.Walkable(nx,nz)) { X=nx; Z=nz; }
+                else if(Coast.Walkable(nx,Z)) X=nx;
+                else if(Coast.Walkable(X,nz)) Z=nz;
+                Repel(PressX,PressZ,1.39f); Repel(0,LampZ,.78f);
+            }
+            int helper=Level(Module.Bee);
+            if(Transit>0)
+            {
+                Transit=Math.Max(0,Transit-Tick);
+                if(Transit==0) Unload(true);
+            }
+            if (Bag>0 && (NearPress || PostUp && Distance(PostX,PostZ)<1.65f)) Unload(false);
+            if (c.Interact && NearLight && !Lit)
+            {
+                if(Ready) { Lit=true; signals|=1UL<<Port; return; }
+                if(HarvestReady) { Notice?.Invoke("Upgrade the required equipment"); return; }
+                Notice?.Invoke(Contacts<Pins.Length ? "Recover the missing brass contacts" : SpecialtySold<Quota ? "Deliver the special crop" : $"Press {Goal-Sold:N0} more cuttings");
+            }
+            if(helper>=2 && Transit==0 && Bag>0 && (Bag>=Capacity || c.Send))
+            {
+                manifest=Bag;
+                Transit=FlightAt(helper);
+            }
+
+            Gust=Math.Max(0,Gust-Tick);
+            float dx=(float)Math.Sin(Heading*Math.PI/180), dz=(float)Math.Cos(Heading*Math.PI/180);
+            float reach = c.Reach>=.2f ? Math.Min(2.4f,c.Reach) : 1.24f;
+            stroke=Math.Max(0,stroke-Tick); vacuum=Math.Max(0,vacuum-Tick); bee=Math.Max(0,bee-Tick);
+            if(c.Trim && stroke<=0 && work>=1)
+            {
+                float r=Radius;
+                int hits=Sweep(X+dx*reach,Z+dz*reach,r,false,(int)work);
+                work-=hits;
+                stroke=hits>0 ? Periods[Math.Min(4,level[0])]*(1-.60f*Rise(Math.Max(0,level[0]-4),14)) : .04f;
+                if(hits>0 && Gust<=0)
+                {
+                    windCharge+=hits/(85f+Math.Min(10,level[0])*36);
+                    if(windCharge>=1) { Gust=6+5*Rise(level[5],22); windCharge=0; }
+                }
+            }
+            if(c.Pull && vacuum<=0 && Loose>0)
+            {
+                Sweep(X+dx*reach*.68f,Z+dz*reach*.68f,PullRadius,true,6+Level(Module.Fan)*6);
+                vacuum=.065f;
+            }
+            if(helper>0 && bee<=0 && Loose>0)
+            {
+                Sweep(X,Z,1.65f+3.8f*Rise(helper,6)+1.67f*Rise(level[2],8),true,4*helper+Level(Module.Fan)*2);
+                bee=.12f;
+            }
+            FollowTrail();
+        }
+        void Repel(float x,float z,float radius)
+        {
+            float d=Distance(x,z);
+            if(d>=radius || d<.0001f) return;
+            X=x+(X-x)*radius/d; Z=z+(Z-z)*radius/d;
+        }
+        // Center-first sweep prevents a partially depleted head from cutting
+        // the rear edge of the circle while leaving grass under the nozzle.
+        static readonly int[] ordered=Offsets();
+        static int[] Offsets()
+        {
+            var cells=new int[35*35];
+            for(int i=0;i<cells.Length;i++) cells[i]=i;
+            int D(int i) {int x=i%35-17,z=i/35-17; return x*x+z*z;}
+            Array.Sort(cells,(a,b)=>D(a).CompareTo(D(b)));
+            return cells;
+        }
+        int Sweep(float x,float z,float radius,bool pull,int limit)
+        {
+            int mx=(int)Math.Floor((x+Half)/Pitch), mz=(int)Math.Floor(z/Pitch);
+            float range=radius/Pitch+1;
+            int hits=0;
+            foreach(int id in ordered)
+            {
+                int ox=id%35-17, oz=id/35-17;
+                if(ox*ox+oz*oz>range*range) break;
+                int col=mx+ox,row=mz+oz;
+                if((uint)row>=Depth || (uint)col>=Width) continue;
+                int i=row*Width+col;
+                if(!Planted(i) || field[i]!=(pull ? Bed.Loose : Bed.Growing)) continue;
+                float a=BedX(i)-x, b=BedZ(i)-z;
+                if(a*a+b*b>radius*radius) continue;
+                if(pull)
+                {
+                    if(Bag==Capacity) return hits;
+                    cargo[Bag++]=i; BagValue+=Value(i);
+                    Loose--; field[i]=Bed.Packed;
+                    if(Variety>0 && breed[i]==Variety) SpecialtyBag++;
+                    if(Array.IndexOf(Pins,i)>=0)
+                    {
+                        Contacts++;
+                        Notice?.Invoke($"Brass contact recovered   {Contacts} / {Pins.Length}");
+                    }
+                }
+                else
+                {
+                    if(Tough(i) && !split[i])
+                    {
+                        split[i]=true;
+                        Changed?.Invoke(i,Bed.Growing);
+                        if(++hits==limit) return hits;
+                        continue;
+                    }
+                    split[i]=false;
+                    Loose++; field[i]=Bed.Loose;
+                }
+                Changed?.Invoke(i,field[i]);
+                if(++hits==limit) return hits;
+            }
+            return hits;
+        }
+        void Unload(bool flight)
+        {
+            if(Bag==0) return;
+            bool wasReady=Ready;
+            int quantity=flight ? manifest : Bag;
+            int value=0;
+            for(int i=0;i<quantity;i++)
+            {
+                value+=Value(cargo[i]); field[cargo[i]]=Bed.Delivered;
+                if(Variety>0 && breed[cargo[i]]==Variety) { SpecialtySold++; SpecialtyBag--; }
+            }
+            Array.Copy(cargo,quantity,cargo,0,Bag-quantity);
+            Bag-=quantity; BagValue-=value;
+            bool full=quantity==Capacity;
+            int payout=value+(full ? value/5 : 0);
+            Cash+=payout; Sold+=quantity; LifetimeSold+=quantity; Turnovers++;
+            Notice?.Invoke((flight ? "Bumble delivered" : "Pressed")+$"   {quantity}    +{payout} tokens"+(full?"   (+20%)":""));
+            Transit=0; manifest=0;
+            if(!wasReady && Ready) Notice?.Invoke("Power restored!   Light the relay");
+        }
+    }
+}

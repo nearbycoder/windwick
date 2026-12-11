@@ -1,0 +1,185 @@
+using UnityEngine;
+using static Windwick.Models;
+
+namespace Windwick
+{
+    public sealed partial class WindwickGame
+    {
+        Texture2D vignette,edge;
+        readonly Texture2D[] rings=new Texture2D[51];
+        bool quiet;
+        static readonly Color White=RGB("fffdf2"), Soft=RGB("cde9e6"), Night=RGB("092832");
+        static readonly Color Hair=Alpha(Soft,.16f);
+        static readonly Color Backing=Alpha(Night,.62f);
+        static readonly Color Accent=RGB("91f6d6");
+
+        // Three low-resolution feathered shadows leave the view between them clear.
+        void PrepareOverlay()
+        {
+            vignette=new Texture2D(96,64,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
+            edge=new Texture2D(96,64,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
+            for(int i=0;i<96;i++)
+            for(int j=0;j<64;j++)
+            {
+                float a=i/95f,b=j/63f;
+                float corner=Mathf.Sqrt(a*a+b*b);
+                vignette.SetPixel(i,j,Alpha(Night,.82f*(1-Mathf.SmoothStep(0,1,corner))));
+                float radial=Mathf.Sqrt(Mathf.Pow(2*a-1,2)+Mathf.Pow(2*b-1,2));
+                edge.SetPixel(i,j,Alpha(Night,.72f*(1-Mathf.SmoothStep(0,1,radial))));
+            }
+            vignette.Apply(); edge.Apply();
+        }
+        Texture2D Gauge(int amount)
+        {
+            if(rings[amount]) return rings[amount];
+            var tex=new Texture2D(96,96,TextureFormat.RGBA32,false);
+            for(int i=0;i<96;i++)
+            for(int j=0;j<96;j++)
+            {
+                float x=i-47.5f,y=j-47.5f;
+                float a=Mathf.Repeat(Mathf.Atan2(x,y)/(Mathf.PI*2),1);
+                float r=Mathf.Sqrt(x*x+y*y);
+                float stroke=Mathf.Clamp01(3.3f-Mathf.Abs(42-r));
+                var c=Color.Lerp(Alpha(Night,.50f),a<amount/50f ? amount==50 ? Gold : Accent : Alpha(White,.34f),stroke);
+                c.a*=Mathf.Clamp01(46-r);
+                tex.SetPixel(i,j,c);
+            }
+            tex.Apply(false,true); rings[amount]=tex; return tex;
+        }
+        void FloatText(float x,float y,float w,float h,string s,int size,Color color,TextAnchor align=TextAnchor.MiddleLeft)
+        {
+            Text(x,y+1.55f,w,h,s,size,Alpha(Deep,.75f),true,align);
+            Text(x,y,w,h,s,size,color,true,align);
+        }
+        void EdgeFade(float x,float y,float w,float h,bool flipX=false,bool flipY=true)
+        {
+            GUI.DrawTextureWithTexCoords(new Rect(x,y,w,h),vignette,new Rect(flipX?1:0,flipY?1:0,flipX?-1:1,flipY?-1:1));
+        }
+        void Shortcut(float left,float top,string key,string action,float keyWidth)
+        {
+            Box(left,top+2,keyWidth,21,Alpha(White,.23f),6);
+            Mid(left,top+1,keyWidth,22,key,13,White);
+            FloatText(left+keyWidth+6,top,62,25,action,15,White);
+        }
+
+        void Hud()
+        {
+            float mid=W*.5f;
+            Box(mid-4,H*.5f-4,8,8,Alpha(Deep,.58f),4);
+            Box(mid-2.5f,H*.5f-2.5f,5,5,White,3);
+            if(quiet && !useTouch) return;
+
+            EdgeFade(-8,-4,467,useTouch ? 310 : game.Quota>0 ? 242 : 206);
+            FloatText(28,14,221,33,game.Title,23,White);
+            string progress=$"{game.Lights:00}  /  {Voyage.Stages}";
+            FloatText(215,18,62,28,progress,14,Accent,TextAnchor.MiddleRight);
+            Progress(29,53,248,5,(float)game.Sold/game.Goal,Gold);
+            FloatText(29,63,172,25,$"Fuel   {game.Sold:N0} / {game.Goal:N0}",15,White);
+            for(int i=0;i<game.Pins.Length;i++)
+            {
+                float left=283-(game.Pins.Length-i)*18;
+                bool found=game.State(game.Pins[i])>=Bed.Packed;
+                Box(left-1,69,13,13,Alpha(Ink,.65f),7);
+                Box(left,70,11,11,found ? Accent : Alpha(White,.8f),6);
+                if(!found) Box(left+2,72,7,7,Ink,4);
+            }
+            if(game.Quota>0) FloatText(29,88,282,25,$"{(game.Variety==1?"Local seed":"Gold grass")}   {game.SpecialtySold:N0} / {game.Quota:N0}",15,Accent);
+
+            EdgeFade(W-406,-4,415,196,true);
+            string tokens=game.Cash.ToString("N0");
+            float tw=Mathf.Max(23,tokens.Length*13.6f);
+            Image(mark,W-tw-65,17,31);
+            FloatText(W-tw-32,14,tw+4,37,tokens,23,Gold,TextAnchor.MiddleRight);
+            if(!useTouch)
+            {
+                Shortcut(W-207,54,"Tab","Shop",36);
+                Shortcut(W-110,54,"M","Map",24);
+                if(!game.Equipped && game.Cash>=game.Price((Module)game.Shortfall))
+                    Box(W-217,64,6,6,Gold,3);
+            }
+            float bagY=useTouch ? (game.Quota>0 ? 125 : 94) : H-75;
+            if(!useTouch) EdgeFade(-8,H-163,455,169,false,false);
+
+            float f=(float)game.Bag/game.Capacity;
+            Image(Gauge(Mathf.RoundToInt(f*50)),25,bagY,55);
+            Image(badges[1],36,bagY+10,33);
+            FloatText(89,bagY+1,211,29,$"{game.Bag:N0} / {game.Capacity:N0}",19,f>=1 ? Gold : White);
+            string device=game.Special && (!pull || trim) ? Route.Specialty[game.Region] : game.Item(pull&&!trim ? Module.Fan : Module.Head);
+            FloatText(90,bagY+26,222,23,game.Transit>0 ? "Bumble in flight" : device,15,Soft);
+            if(game.Gust>0)
+            {
+                GUI.DrawTexture(new Rect(mid-108,-41,216,120),edge);
+                FloatText(mid-76,10,152,24,"TAILWIND",14,Accent,TextAnchor.MiddleCenter);
+                Progress(mid-50,38,100,3,game.Gust/(6+5*game.Level(Module.Dynamo)/(22f+game.Level(Module.Dynamo))),Accent);
+            }
+            string help=Hint();
+            if(help.Length>0)
+            {
+                float width=Mathf.Clamp(help.Length*10.4f+112,328,678);
+                GUI.DrawTexture(new Rect(mid-width*.5f,H-86,width,91),edge);
+                FloatText(mid-width*.5f,H-57,width,34,help,17,White,TextAnchor.MiddleCenter);
+            }
+            if(noticeTime>0)
+            {
+                float yy=61+Mathf.Max(0,toastFlash)*25;
+                float width=Mathf.Clamp(notice.Length*11+68,236,550);
+                float alpha=Mathf.Clamp01(noticeTime*3);
+                GUI.color=Alpha(Color.white,alpha);
+                GUI.DrawTexture(new Rect(mid-width*.5f,yy-20,width,76),edge);
+                FloatText(mid-width*.5f,yy,width,35,notice,17,Gold,TextAnchor.MiddleCenter);
+                GUI.color=Color.white;
+            }
+            if(game.Lit && !game.NearDock) Waypoint(new Vector3(0,1.9f,Coastline.Pier),"Boat",Gold);
+            else if(!game.Lit && game.Ready && !game.NearLight) Waypoint(new Vector3(0,3.14f,game.LampZ),"Relay",Mint);
+            else if(!game.Ready && !game.NearPress && game.Bag>0 && game.Level(Module.Bee)<2 &&
+                (f>.68f || game.Sold==0 && game.Bag>=32 || game.Sold+game.Bag>=game.Goal))
+                Waypoint(new Vector3(Voyage.PressX,2.68f,Voyage.PressZ),"Press",Gold);
+            else if(game.Contacts<game.Pins.Length && game.Cut>game.Goal*.7f)
+            {
+                int nearest=-1; float dist=999;
+                foreach(int pin in game.Pins)
+                {
+                    float d=game.Distance(game.BedX(pin),game.BedZ(pin));
+                    if(game.State(pin)>=Bed.Packed || d>=dist) continue;
+                    nearest=pin; dist=d;
+                }
+                if(nearest>=0) Waypoint(new Vector3(game.BedX(nearest),1.85f,game.BedZ(nearest)),"Contact",Mint);
+            }
+            if(useTouch) TouchHud();
+        }
+        string Hint()
+        {
+            if(game.NearDock) return useTouch ? "Tap Board to set sail" : "E    Board motorboat     ·     M    Map";
+            if(game.Lit) return "Relay lit    ·    Board your boat at the south pier";
+            if(game.HarvestReady && !game.Equipped)
+                return $"Workshop    /    {Voyage.Modules[game.Shortfall]} rank {game.Required((Module)game.Shortfall)} required";
+            if(game.Ready) return game.NearLight ? useTouch ? "Tap Light" : "E   Light the relay" : "";
+            if(game.Transit>0) return "";
+            if(game.Bag>=game.Capacity && game.Level(Module.Bee)<2) return "Bag full    ·    Walk to the press";
+            if(game.NearPress && game.Cash>0 && game.Ranks<3) return useTouch ? "Shop   ·   Fit an upgrade" : "E   Open workshop";
+            if(game.Sold+game.Bag>=game.Goal && game.NeedsType) return game.Variety==1 ? "Map   ·   Harvest the teal patches" : "Map   ·   Harvest the gold patches";
+            if(game.Sold+game.Bag>=game.Goal && game.Contacts<game.Pins.Length) return "Collect beneath the brass rings";
+            if(game.Bag>0 && (game.Sold<game.Goal && game.Sold+game.Bag>=game.Goal || game.SpecialtySold<game.Quota && !game.NeedsType))
+                return game.Level(Module.Bee)>=2 ? useTouch ? "Send your satchel" : "Q   Send your satchel" : "Take the last load to the press";
+            if(game.Port>0 && game.Cut<180 && !game.Special)
+                return (useTouch ? "Tool" : "R")+"   Try the "+Route.Specialty[game.Region];
+            if(game.Cut==0 && game.Port==0) return useTouch ? "Drag to move and look    ·    Hold Trim" : "WASD   Move       Left click   Trim";
+            if(game.Sold==0 && game.Bag==0 && game.Port==0) return useTouch ? "Hold Pull to collect" : "Hold right click to collect";
+            if(game.Sold==0 && game.Bag>=32 && game.Level(Module.Bee)<2) return "Walk to the press to sell";
+            if(game.Cash>=80 && game.Level(Module.Head)==0) return useTouch ? "Shop    ·    Fit a wider cutter" : "Tab   Fit a wider cutter";
+            if(game.Time<27 && game.Bag>0 && !useTouch) return "Hold both buttons to cut and collect";
+            return "";
+        }
+        void Waypoint(Vector3 point,string title,Color c)
+        {
+            var v=view.WorldToViewportPoint(point);
+            float x=v.x*W,y=H-v.y*H;
+            if(v.z<0) x=x<W*.5f ? W : 0;
+            bool left=x<84,right=x>W-84;
+            x=Mathf.Clamp(x,84,W-84); y=left || right || v.z<=0 ? H*.49f : Mathf.Clamp(y,148,H-160);
+            string name=(left?"<   ":"")+title+"   "+Mathf.CeilToInt(game.Distance(point.x,point.z))+" m"+(right?"   >":"");
+            Box(x-67,y-16,134,32,Alpha(Deep,.77f),16);
+            Mid(x-67,y-16,134,32,name,15,c);
+        }
+    }
+}

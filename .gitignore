@@ -1,0 +1,17 @@
+.DS_Store
+*~
+*.blend[0-9]*
+__pycache__/
+Game/[Ll]ibrary/
+Game/[Ll]ogs/
+Game/[Uu]ser[Ss]ettings/
+Game/[Tt]emp/
+Game/[Oo]bj/
+Game/[Mm]emoryCaptures/
+Game/*.csproj
+Game/*.sln*
+Game/.vs/
+Game/.idea/
+Builds/
+Local/
+Game/.utmp/
