@@ -47,18 +47,18 @@
     <button type="button" id="full">Full screen ↗</button>
   </footer>
 </main>
-<script src="Build/Web.loader.js?v=0.2.0"></script>
+<script src="Build/Web.loader.js?v=0.3.0"></script>
 <script>
   const canvas = document.querySelector('#game');
   const splash = document.querySelector('#splash');
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   canvas.addEventListener('click', () => canvas.focus());
   createUnityInstance(canvas, {
-    dataUrl:'Build/Web.data?v=0.2.0',
-    frameworkUrl:'Build/Web.framework.js?v=0.2.0',
-    codeUrl:'Build/Web.wasm?v=0.2.0',
+    dataUrl:'Build/Web.data?v=0.3.0',
+    frameworkUrl:'Build/Web.framework.js?v=0.3.0',
+    codeUrl:'Build/Web.wasm?v=0.3.0',
     streamingAssetsUrl:'StreamingAssets',
-    companyName:'Windwick', productName:'Windwick', productVersion:'0.2.0',
+    companyName:'Windwick', productName:'Windwick', productVersion:'0.3.0',
     devicePixelRatio:Math.min(devicePixelRatio,1.25)
   },part => document.querySelector('progress').value=part).then(player=>{
     splash.hidden=true;
