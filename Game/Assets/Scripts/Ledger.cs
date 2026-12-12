@@ -5,7 +5,7 @@ namespace Windwick
 {
     public sealed partial class WindwickGame
     {
-        enum Search { Beacon, Order, Loose }
+        enum Search { Beacon, Order, Loose, Ticket }
         Search search;
         int ledgerPort;
         bool dispatch;
@@ -22,10 +22,11 @@ namespace Windwick
         void Follow(Search kind)
         {
             placed=false; search=kind;
-            focusBed=kind==Search.Order && game.OrderLeft==0 ? -1 :
+            focusBed=kind==Search.Ticket ? game.NextStub() : kind==Search.Order && game.OrderLeft==0 ? -1 :
                 game.FindPatch(kind==Search.Beacon,kind==Search.Order,kind==Search.Loose);
             if(focusBed<0) {
                 search=Search.Beacon;
+                if(kind==Search.Ticket) return;
                 if(kind==Search.Order && game.CanClaim(game.Port)) {
                     Notify("Order ready    ·    Claim payment in Orders"); return;
                 }
@@ -95,14 +96,20 @@ namespace Windwick
             int lights=game.RegionLights(region);
             Text(a,y+471,260,28,$"{lights} / 6 district lights",16,lights==6 ? Gold : Pale);
             Text(a,y+499,260,27,game.Pennant(region) ? "Signal flag earned" : $"{game.DistrictPaid(region)} / 6 orders for a boat flag",15,Accent);
-            if(Button(a+267,y+482,227,42,"Back to game",false,true,17)) Show(Page.Field);
+            if(Button(a+267,y+482,227,42,"Freight & tickets",false,true,17)) { OpenLog(); bookPort=p; }
         }
 
         static readonly string[] KitHelp={
             "Reach 85 cm farther when gathering loose clippings.",
             "Bumble rank 2 sends loads that finish a job or field.",
-            "Rover works the right edge of the deck on open ground.",
-            "Accelerate and brake 65% harder on the water."};
+            "Choose which side of the mower the rover works.",
+            "Accelerate and brake 65% harder on the water.",
+            "Bumble finds clippings 2.4 m farther from you.",
+            "Cut Bumble’s delivery time by 40% on new trips.",
+            "Pick up twice as much per brush stroke with faster suction.",
+            "Open regional cutters to the full width of your wide deck."};
+        bool lateKits;
+        static readonly int[] KitBadges={2,3,4,5,3,3,2,0};
         void Kits()
         {
             float x=(W-792)*.5f,y=(H-514)*.5f;
@@ -110,23 +117,38 @@ namespace Windwick
             Text(x+30,y+19,325,42,"Field & marine kits",28,White);
             Wallet(x+551,y+21);
             if(Close(x+736,y+22)) { Show(Page.Workshop); return; }
-            for(int i=0;i<4;i++) {
-                float top=y+82+88*i;
+            if(Button(x+317,y+22,119,37,"6–24 lights",!lateKits,true,15)) lateKits=false;
+            if(Button(x+443,y+22,119,37,"30–48 lights",lateKits,true,15)) lateKits=true;
+            for(int row=0;row<4;row++) {
+                int i=row+(lateKits ? 4 : 0);
+                float top=y+82+88*row;
                 var k=(Voyage.Kit)i;
                 bool installed=game.Fitted(k), available=game.Available(k);
                 int cost=Voyage.KitCosts[i],gate=Voyage.KitGates[i];
                 Box(x+30,top,732,1,Hair);
-                Image(badges[i==0 ? 2 : i+2],x+24,top+18,50);
-                Text(x+90,top+8,248,29,Voyage.KitNames[i],19,White);
+                Image(badges[KitBadges[i]],x+24,top+18,50);
+                bool track=game.GoalKit==i;
+                if(!installed && Hit(x+28,top+3,284,77)) { game.TrackKit(k); Save(); }
+                Text(x+90,top+8,248,29,Voyage.KitNames[i]+(track ? "   ·   Goal" : ""),18,track ? Accent : White);
                 Text(x+322,top+8,221,29,installed ? game.On(k) ? "Active" : "Off" :
                     available ? "Available" : $"{game.Lights} / {gate} lights",15,installed || available ? Accent : Gold);
-                Text(x+90,top+35,444,45,KitHelp[i],16,Soft,false,TextAnchor.UpperLeft,true);
+                if(installed && (i==1 || i==2)) {
+                    bool send=i==1;
+                    string mode=send ? $"Send at {game.DispatchAt}%" : game.WingLeft ? "Left side" : "Right side";
+                    if(Button(x+90,top+41,144,35,mode,false,true,15)) {
+                        if(send) game.CycleDispatch(); else game.ReverseHitch();
+                        Save();
+                    }
+                    string info=send ? (game.DispatchAt==100 ? "Full loads or job finishes" : "Early loads forgo the 20% bonus") :
+                        "Rover runs alongside the deck";
+                    Text(x+248,top+40,305,36,info,15,Pale,false);
+                } else Text(x+90,top+35,444,45,KitHelp[i],16,Soft,false,TextAnchor.UpperLeft,true);
                 if(installed) {
                     if(Button(x+573,top+22,188,42,game.On(k) ? "Switch off" : "Switch on",false,true,17) && game.Switch(k)) Save();
                 } else if(Button(x+573,top+22,188,42,$"Fit   {cost:N0} tokens",true,available && game.Cash>=cost,16) && game.Fit(k)) Save();
             }
             Box(x+30,y+434,732,1,Hair);
-            Text(x+32,y+452,430,42,"Kits are optional and carry over to your next season.",16,Pale,false);
+            Text(x+32,y+452,430,42,game.GoalKit>=0 ? $"Saving for {game.SavingsName}    ·    {Mathf.Max(0,game.SavingsTarget-game.Cash):N0} to go" : "Select a kit name to track its cost while you mow.",16,Pale,false);
             if(Button(x+573,y+452,188,42,"Back to shop",false,true,16)) Show(Page.Workshop);
         }
     }

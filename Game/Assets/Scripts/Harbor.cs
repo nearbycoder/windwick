@@ -6,7 +6,7 @@ namespace Windwick
     public sealed class Harbor
     {
         readonly Transform root, sails, bee, beacon, ray, lamp, press, cart, post;
-        readonly Transform[] pins, birds=new Transform[6], butterflies=new Transform[10];
+        readonly Transform[] tickets=new Transform[3], pins, birds=new Transform[6], butterflies=new Transform[10];
         readonly Meadow meadow;
         readonly Light sun;
         readonly Color haze,zenith;
@@ -110,6 +110,11 @@ namespace Windwick
                 int j=g.Pins[i];
                 pins[i]=Add("contact",g.BedX(j),g.BedZ(j),0,1.45f,1.21f);
                 Halo(pins[i],Vector3.zero,.26f);
+            }
+            for(int i=0;i<3;i++) {
+                int j=g.Coast.Stubs[i];
+                tickets[i]=Add("oldTicket",g.BedX(j),g.BedZ(j),0,.92f,.96f,false);
+                tickets[i].gameObject.layer=9;
             }
             // Scatter along the actual coves, leaving a lane at the pier
             // and breathing room around both skyline buildings.
@@ -296,6 +301,15 @@ namespace Windwick
                 tr.gameObject.SetActive(game.State(j)<Bed.Packed);
                 tr.localPosition=new Vector3(game.BedX(j),1.27f+.12f*Mathf.Sin(t*2.7f+i),game.BedZ(j));
                 tr.rotation=Quaternion.Euler(0,t*76,0);
+            }
+            for(int i=0;i<3;i++) {
+                var stub=tickets[i];
+                int id=game.Coast.Stubs[i];
+                bool show=!game.Found(game.Port,i) && !game.Afloat && game.Distance(game.BedX(id),game.BedZ(id))<14;
+                if(stub.gameObject.activeSelf!=show) stub.gameObject.SetActive(show);
+                if(!show) continue;
+                stub.localPosition=new Vector3(game.BedX(id),1.1f+.08f*Mathf.Sin(2*t+i),game.BedZ(id));
+                stub.localRotation=Quaternion.Euler(0,view.transform.eulerAngles.y+25*Mathf.Sin(2*t+i),9);
             }
             for(int i=0;i<birds.Length;i++)
             {

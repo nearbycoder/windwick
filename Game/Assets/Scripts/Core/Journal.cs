@@ -14,7 +14,7 @@ namespace Windwick
             using(var writer=new BinaryWriter(stream))
             using(var hash=SHA256.Create())
             {
-                writer.Write(0x57494E38); writer.Write(Season); writer.Write(Port);
+                writer.Write(0x57494E39); writer.Write(Season); writer.Write(Port);
                 writer.Write(Ticks); writer.Write(LifetimeSold); writer.Write(Turnovers);
                 writer.Write(Cash); writer.Write(Lit);
                 foreach(int v in level) writer.Write(v);
@@ -48,6 +48,7 @@ namespace Windwick
                         j+=n;
                     }
                 }
+                WriteRun(writer);
                 writer.Write(hash.ComputeHash(stream.ToArray()));
                 return Convert.ToBase64String(stream.ToArray());
             }
@@ -65,7 +66,7 @@ namespace Windwick
                     var digest=hash.ComputeHash(bytes,0,bytes.Length-32);
                     for(int i=0;i<32;i++) if(bytes[bytes.Length-32+i]!=digest[i]) return null;
                     int version=r.ReadInt32();
-                    if(version<0x57494E35 || version>0x57494E38) return null;
+                    if(version<0x57494E35 || version>0x57494E39) return null;
                     var g=new Voyage {Season=r.ReadInt32()};
                     int p=r.ReadInt32();
                     if((uint)p>=Stages || (uint)g.Season>10000) return null;
@@ -183,7 +184,7 @@ namespace Windwick
                         else if(g.Season==0 && g.Pennant(i)) return null;
                     }
                     for(int k=0;k<KitGates.Length;k++) if(g.Fitted((Kit)k) && !g.Available((Kit)k)) return null;
-                    if(!g.Paint(g.Finish)) return null;
+                    if(!g.ReadRun(r,version<0x57494E39) || !g.Paint(g.Finish)) return null;
                     foreach(int pin in g.Pins) if(g.field[pin]>=Bed.Packed) g.Contacts++;
                     if(r.BaseStream.Position!=bytes.Length-32 || (g.Lit && !g.Ready) ||
                        g.LifetimeSold<prior+g.Sold || g.Turnovers>g.LifetimeSold ||

@@ -110,7 +110,7 @@ namespace Windwick
                 shownPaint=paint;
             }
             bool chart=page==Page.Chart;
-            bool show=!game.Afloat && page!=Page.Title && page!=Page.Reset && page!=Page.Replant && page!=Page.Arrival &&
+            bool show=!game.Afloat && page!=Page.Boatyard && page!=Page.Title && page!=Page.Reset && page!=Page.Replant && page!=Page.Arrival &&
                 !(chart && worldMap) && !game.NearDock;
             Quaternion direction=Quaternion.Euler(0,yaw,0);
             Vector3 forward=direction*Vector3.forward,basePoint=new Vector3(game.X,0,game.Z);

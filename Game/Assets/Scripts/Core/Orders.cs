@@ -93,16 +93,36 @@ namespace Windwick
         }
 
         // Each kit is independent. The owner can switch it off without removing it.
-        public enum Kit { Skirts, Dispatch, Wing, Propeller }
-        public static readonly string[] KitNames={"Pickup skirts","Dispatch switch","Offset hitch","High-thrust prop"};
-        public static readonly int[] KitGates={6,12,18,24}, KitCosts={2850,6250,12800,19500};
+        public enum Kit { Skirts, Dispatch, Wing, Propeller, Range, Express, Turbine, Extension }
+        public static readonly string[] KitNames={"Pickup skirts","Dispatch switch","Offset hitch","High-thrust prop",
+            "Scout antenna","Express motor","Twin impeller","Sliding deck"};
+        public static readonly int[] KitGates={6,12,18,24,30,36,42,48},
+            KitCosts={2850,6250,12800,19500,26000,33000,39000,48000};
         int kits, enabled;
+        public int GoalKit {get; private set;}=-1;
+        public void TrackKit(Kit k) {
+            if((uint)k>=KitGates.Length || Fitted(k)) return;
+            GoalModule=-1;
+            GoalKit=GoalKit==(int)k ? -1 : (int)k;
+        }
+        public int SavingsTarget => GoalKit>=0 ? KitCosts[GoalKit] :
+            GoalModule>=0 ? Price((Module)GoalModule) : 0;
+        public string SavingsName => GoalKit>=0 ? KitNames[GoalKit] :
+            GoalModule>=0 ? Modules[GoalModule] : "";
+        public int ReadyKit {
+            get {
+                for(int i=0;i<KitNames.Length;i++)
+                    if(!Fitted((Kit)i) && Available((Kit)i) && Cash>=KitCosts[i]) return i;
+                return -1;
+            }
+        }
         public bool Fitted(Kit k) => (kits & (1<<(int)k))!=0;
         public bool On(Kit k) => (enabled & (1<<(int)k))!=0;
         public bool Available(Kit k) => (uint)k<KitGates.Length && (Season>0 || Lights>=KitGates[(int)k]);
         public bool Fit(Kit k)
         {
             if(!Available(k) || Fitted(k) || Cash<KitCosts[(int)k]) return false;
+            if(GoalKit==(int)k) GoalKit=-1;
             Cash-=KitCosts[(int)k]; kits|=1<<(int)k; enabled|=1<<(int)k;
             return true;
         }
@@ -116,6 +136,15 @@ namespace Windwick
             (Sold+Packed==Count || (!Lit && Contacts==Pins.Length && Sold+Packed>=Goal && !NeedsType &&
             (Sold<Goal || SpecialtySold<Quota)) || !Paid(Port) && OrderSold<Target(Port) && OrderLeft==0);
         public float WorkingReach => Math.Max(PullRadius,Radius+.24f)+(On(Kit.Skirts) ? .85f : 0);
-        public float WingOffset => On(Kit.Wing) ? Radius+RoverRadius*.54f : 0;
+        public float ScoutReach => 1.65f+3.8f*Rise(level[3],6)+1.67f*Rise(level[2],8)+(On(Kit.Range) ? 2.4f : 0);
+        public int IntakeBatch => (6+level[2]*6)*(On(Kit.Turbine) ? 2 : 1);
+        public bool WingLeft {get; private set;}
+        public float WingOffset => On(Kit.Wing) ? (WingLeft ? -1 : 1)*(Radius+RoverRadius*.54f) : 0;
+        public void ReverseHitch() { if(Fitted(Kit.Wing)) WingLeft=!WingLeft; }
+        public int DispatchAt {get; private set;}=100;
+        public bool AutoDispatch => On(Kit.Dispatch) && DispatchAt<100 && Bag*100>=DispatchAt*Capacity;
+        public void CycleDispatch() {
+            if(Fitted(Kit.Dispatch)) DispatchAt=DispatchAt==100 ? 50 : DispatchAt==50 ? 75 : DispatchAt==75 ? 90 : 100;
+        }
     }
 }

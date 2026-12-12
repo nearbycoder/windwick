@@ -295,7 +295,7 @@ static class Check
         g=Voyage.Load(g.Save());
         Assert(g.GoalModule==0 && !g.Buy(Module.Head) && g.Ranks==0,"Watch only");
         Assert(!g.Claim(-1) && !g.Claim(54),"Invalid order");
-        for(int j=0;j<4;j++) Assert(!g.Fit((Voyage.Kit)j) && !g.Switch((Voyage.Kit)j),"Locked parts");
+        for(int j=0;j<Voyage.KitGates.Length;j++) Assert(!g.Fit((Voyage.Kit)j) && !g.Switch((Voyage.Kit)j),"Locked parts");
         var pilot=new Pilot{FinishField=true};
         for(int i=0;i<50000 && !g.CanClaim(0);i++) {
             pilot.Equip(g);
@@ -310,6 +310,73 @@ static class Check
         Cross(ref g,0,true);
         Assert(g.Paid(0) && !g.Claim(0) && g.Orders==1,"Order duplication");
         Console.WriteLine($"54 plots. Kitehaven paid {Voyage.Fee(0)} once for {Voyage.Target(0)} requested deliveries.");
+    }
+    static void StraightRows()
+    {
+        var g=new Voyage();
+        var row=new RowDrive(g,0);
+        var input=new Controls {Trim=true,X=1};
+        Assert(!row.Apply(g,ref input),"Manual takeover");
+        input=new Controls();
+        Assert(!row.Apply(g,ref input),"Released cutter");
+        void Drive(bool pull) {
+            for(int t=0;t<3000;t++) {
+                var c=new Controls { Trim=true, Pull=pull, Pace=true };
+                if(!row.Apply(g,ref c)) return;
+                g.Step(c);
+            }
+            throw new Exception("Missed row end");
+        }
+        Drive(false);
+        Assert(g.Z>g.Length-2 && g.Z<g.Length && row.Cuttings(g)>55 && g.X==0,"First straight row "+g.Z);
+        var turn=new RowTurn(g,0,false);
+        for(int i=0;i<200;i++) {
+            var c=new Controls();
+            bool done=turn.Apply(g,ref c);
+            g.Step(c); if(done) break;
+        }
+        row=new RowDrive(g,180); Drive(false);
+        int light=0,dark=0;
+        var restored=Voyage.Load(g.Save());
+        for(int j=0;j<g.Cells;j++) if(g.State(j)!=Bed.Growing) {
+            if(g.AgainstGrain(j)) dark++; else light++;
+            Assert(g.AgainstGrain(j)==restored.AgainstGrain(j),"Lost stripes");
+        }
+        Assert(dark>40 && light>40 && g.Z<Voyage.DeckCenter-Voyage.DeckDepth,$"Two-tone rows {dark} {light} {g.X} {g.Z}");
+        g=new Voyage(); row=new RowDrive(g,0); Drive(true);
+        Assert(g.Bag==g.Capacity && g.Z<g.Length-2,"Full catcher stop");
+        Console.WriteLine($"Row stops and saved stripes passed ({light} light, {dark} dark).");
+    }
+    static void PacketTests()
+    {
+        var g=new Voyage();
+        var pilot=new Pilot{FinishField=true};
+        g.TrackKit(Voyage.Kit.Extension);
+        g=Voyage.Load(g.Save());
+        Assert(g.SavingsTarget==48000 && !g.Fit(Voyage.Kit.Extension),"Watch a locked kit");
+        g.TrackModule(Module.Bee);
+        Assert(g.SavingsTarget==g.Price(Module.Bee) && g.GoalKit<0,"Exclusive goals");
+        Assert(!g.TakeCase() && !g.ReturnCase() && !g.PaintBoat(1),"Early cargo");
+        for(int p=0;p<Voyage.Stages;p++) {
+            var c=Coastline.At(p);
+            for(int j=0;j<3;j++) {
+                int id=c.Stubs[j];
+                Assert(c.Soil[id] && Array.IndexOf(c.Stubs,id)==j,"Ticket placement");
+            }
+        }
+        for(int i=0;i<50000 && !g.Lit;i++) { pilot.Equip(g); g.Step(pilot.Drive(g)); }
+        Assert(g.Tickets==1 && g.NextStub()<0 && g.PaintBoat(1),"First paint");
+        int before=g.Cash;
+        Assert(g.TakeCase() && !g.TakeCase() && g.ReturnCase() && g.Cash==before,"Cancel at origin");
+        Assert(g.TakeCase() && g.Destination==1 && g.Recipient==1,"Case course");
+        Cross(ref g,2,true);
+        Assert(g.Destination==1 && !g.ReturnCase() && !g.TakeCase() && g.Parcel==0 && g.Cash==before,"Detour");
+        Cross(ref g,1,true);
+        Assert(g.Shipments==1 && g.Parcel==-1 && g.Cash==before+Voyage.Shipping(0) && g.Lights==1,"Receive");
+        Cross(ref g,0);
+        Assert(g.Hull==1 && !g.TakeCase() && g.Cash==before+Voyage.Shipping(0),"No repeat");
+        Assert(g.SeaTicks>0 && g.SeaTicks<g.SeasonTicks && g.Metres>400,"Ship log");
+        Console.WriteLine("162 ticket sites, detour, return, delivery and repeat-visit checks passed.");
     }
     static void SailEveryRoute()
     {
@@ -361,6 +428,8 @@ static class Check
         TurnCheck();
         Orders();
         Refinements();
+        PacketTests();
+        StraightRows();
         if(Array.IndexOf(args,"--quick")>=0) return;
         CheckRoutes();
         var empty=new Voyage();
@@ -380,7 +449,7 @@ static class Check
             var pilot=new Pilot();
             pilot.FinishField=run==3 || run==4;
             int purchases=0;
-            bool dispatched=false;
+            bool dispatched=false,thresholdSent=false;
             for(int stage=0;stage<Route.Stops;stage++)
             {
                 float start=g.Time;
@@ -389,14 +458,15 @@ static class Check
                 {
                     if(run==4 || run==5) {
                         if(g.CanClaim(stage)) Assert(g.Claim(stage) && !g.Claim(stage),"Double pay");
-                        for(int k=0;k<4;k++) {
+                        for(int k=0;k<Voyage.KitGates.Length;k++) {
                             var part=(Voyage.Kit)k;
                             if(g.Fitted(part)) continue;
                             int cash=g.Cash;
                             bool buy=g.Available(part) && cash>=Voyage.KitCosts[k];
+                            g.TrackKit(part);
                             Assert(g.Fit(part)==buy,"Gate mismatch");
                             if(!buy) break;
-                            Assert(g.On(part) && g.Cash==cash-Voyage.KitCosts[k] && !g.Fit(part),"Kit price");
+                            Assert(g.GoalKit==-1 && g.On(part) && g.Cash==cash-Voyage.KitCosts[k] && !g.Fit(part),"Kit price");
                             Assert(g.Switch(part) && !g.On(part) && g.Switch(part) && g.On(part),"Kit switches");
                             Audit(g);
                         }
@@ -417,6 +487,18 @@ static class Check
                     }
 
                     var c=pilot.Drive(g);
+                    if(run==4 && !thresholdSent && g.On(Voyage.Kit.Express) && g.InFlight==0 && g.Bag*2>=g.Capacity &&
+                        g.Bag<g.Capacity && !g.SendFinal && !g.NearPress) {
+                        var early=Voyage.Load(g.Save());
+                        var slow=Voyage.Load(g.Save());
+                        int count=early.Bag, quote=early.BagWorth;
+                        early.CycleDispatch(); slow.CycleDispatch();
+                        Assert(slow.Switch(Voyage.Kit.Express),"Express motor");
+                        early.Step(new Controls()); slow.Step(new Controls());
+                        Assert(early.InFlight==count && early.FlightWorth==quote && slow.InFlight==count &&
+                               Math.Abs(early.Transit-slow.Transit*.6f)<.0001f,"Half load and express time");
+                        Audit(early); thresholdSent=true;
+                    }
                     if(run==4 && !dispatched && g.SendFinal && g.InFlight==0 && g.Bag<g.Capacity && !g.NearPress) {
                         var active=Voyage.Load(g.Save()); var idle=Voyage.Load(g.Save());
                         int bag=g.Bag;
@@ -445,7 +527,17 @@ static class Check
                     if(paint>0) Assert(g.Paint(paint),"Paint not available");
                 }
                 Assert(g.Lit && g.Won==(stage==Route.Stops-1),"Stuck at "+g.X+" "+g.Z);
+                if(run>=4) {
+                    Assert(g.Shipments==stage && g.TakeCase() && !g.TakeCase(),"One shipment per island");
+                    if(g.Won) Cross(ref g,0);
+                }
                 if(g.Won) {
+                    Assert(g.BestTicks>0 && g.FinishTicks==g.BestTicks && g.FinishTicks<=g.Ticks,"Season clock");
+                    if(run>=4) {
+                        Assert(g.Shipments==54 && g.FinishTicks<g.Ticks,"Return circuit");
+                        for(int k=0;k<Voyage.KitGates.Length;k++) Assert(g.On((Voyage.Kit)k),"Kit skipped");
+                        Console.WriteLine($"All shipments signed. Last lamp at {g.FinishTicks/50f:F1}s, {g.Tickets} complete tickets.");
+                    }
                     Console.WriteLine($"Full chart save {g.Save().Length:N0} characters");
                     Assert(g.Save().Length<470000,"Save budget");
                     if(run!=2)
@@ -471,33 +563,55 @@ static class Check
                     }
                     if(run==5) {
                         Assert(g.Orders>0 && g.On(Voyage.Kit.Propeller),"Accelerated kit route");
-                        Console.WriteLine($"Rush route claimed {g.Orders} orders, all four kits");
+                        Console.WriteLine($"Rush route claimed {g.Orders} orders, all eight kits");
                     }
                     if(run==4) {
                         var fitted=Voyage.Load(g.Save());
+                        fitted.ReverseHitch();
+                        fitted.CycleDispatch();
+                        fitted=Voyage.Load(fitted.Save());
+                        Assert(fitted.DispatchAt==50 && fitted.WingOffset<0,"Left side and early load");
+                        fitted.ReverseHitch();
+                        foreach(int threshold in new[]{75,90,100}) {
+                            fitted.CycleDispatch();
+                            Assert(fitted.DispatchAt==threshold,"Dispatch threshold");
+                        }
                         float reach=fitted.WorkingReach;
                         Assert(fitted.Switch(Voyage.Kit.Skirts) && Math.Abs(reach-fitted.WorkingReach-.85f)<.001f,"Skirts");
                         Assert(fitted.WingOffset>fitted.Radius && fitted.Switch(Voyage.Kit.Wing) && fitted.WingOffset==0,"Offset");
-                        var trip=new Crossing(0);
+                        var trip=new Crossing(1);
                         for(int i=0;i<5000 && !fitted.Afloat;i++) trip.Drive(fitted);
                         Assert(fitted.Afloat && fitted.Won,"Post-game cruise");
                         var plain=Voyage.Load(fitted.Save());
                         Assert(plain.Switch(Voyage.Kit.Propeller),"Prop saved");
                         for(int i=0;i<40;i++) { fitted.Helm(0,1,true); plain.Helm(0,1,true); }
                         Assert(Math.Abs(fitted.Speed/plain.Speed-1.65f)<.001f,"Prop acceleration");
-                        Assert(dispatched && g.Orders==54 && g.On(Voyage.Kit.Propeller),"Work orders complete");
+                        Assert(dispatched && thresholdSent && g.Orders==54 && g.On(Voyage.Kit.Propeller),"Work orders complete");
                         var post=Voyage.Load(g.Save());
-                        for(int i=0;i<180;i++) post.Step(new Controls { Z=-1,Heading=180 });
+                        for(int i=0;i<220 && post.Z<5;i++) post.Step(new Controls { Z=1,Heading=0 });
+                        float reach2=post.ScoutReach, batch=post.IntakeBatch;
+                        Assert(post.Switch(Voyage.Kit.Range) && Math.Abs(reach2-post.ScoutReach-2.4f)<.001f,"Antenna");
+                        Assert(post.Switch(Voyage.Kit.Turbine) && post.IntakeBatch*2==batch,"Impeller");
                         Assert(post.PlacePost(),"Open ground deployment");
                         float d=post.Distance(post.PostX,post.PostZ);
                         Assert(d>1.39f && d<1.42f && post.Coast.Walkable(post.PostX,post.PostZ),"Portable press spacing");
                         Audit(post);
-                        Console.WriteLine("54 orders, all four paid kits active, all plots delivered");
+                        Console.WriteLine("54 orders, all eight paid kits active, all plots delivered");
                     }
+                    if(run==4) {
+                        var bench=Voyage.Load(g.Save());
+                        Cross(ref bench,1);
+                        bench.ChangeTool();
+                        float span=bench.Radius;
+                        Assert(bench.Switch(Voyage.Kit.Extension) && Math.Abs(bench.Radius-span*.90f)<.001f,"Extended deck");
+                    }
+                    if(pilot.FinishField) Assert(g.Tickets==54 && g.PaintBoat(7),"Missing tickets");
                     Assert(g.NewSeason() && (run==2 || g.AutoBag),"Season");
                 }
                 else Cross(ref g,stage+1);
             }
+            Assert(g.Shipments==0 && g.BestTicks>0 && g.SeasonTicks==0 && !g.CanLoad,"Fresh season");
+            if(pilot.FinishField) Assert(g.Tickets==54 && g.Hull==7,"Lost album");
             if(run==4) for(int r=0;r<Route.Regions;r++) Assert(g.Pennant(r),"Season lost pennant");
             if(run==4) Assert(g.Orders==0 && g.On(Voyage.Kit.Wing) && !g.Claim(0),"Reset orders only");
             if(pilot.FinishField) Assert(g.Finish==7 && g.Sweeps==54,"Season lost paints");

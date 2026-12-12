@@ -124,6 +124,15 @@ namespace Windwick
                 Box(pos.x-6,pos.y-6,12,12,Ink,7);
                 Box(pos.x-3,pos.y-3,6,6,Accent,4);
             }
+            for(int j=0;j<3;j++) {
+                if(game.Found(game.Port,j)) continue;
+                int id=game.Coast.Stubs[j];
+                var spot=Project(game.BedX(id),1.12f,game.BedZ(id));
+                if(spot.x<10 || spot.x>side-14 || spot.y<10 || spot.y>H-10) continue;
+                Box(spot.x-13,spot.y-9,26,18,Panel,4);
+                Box(spot.x-11,spot.y-7,22,14,Lilac,3);
+                Box(spot.x+3,spot.y-7,2,14,Panel);
+            }
             if(placed) MapFlag(marker.x,.18f,marker.z,"Pin",Coral);
             if(focusBed>=0) MapFlag(game.BedX(focusBed),1.1f,game.BedZ(focusBed),"Target",Accent);
             MapFlag(0,1.6f,Coastline.Pier-2,"Boat",White);
@@ -164,9 +173,14 @@ namespace Windwick
             Box(side+21,sy+270,222,1,Hair);
             for(int i=0;i<3;i++)
             {
-                float y=sy+289+30*i;
+                float y=sy+275+24*i;
                 Box(side+23,y+7,12,12,i==0?Red:i==1?Gold:White,8);
                 Text(side+46,y,195,28,i==0?"You":i==1?"Brass contact":"Loose cuttings",16,White,false);
+            }
+            int found=game.Stubs(game.Port);
+            if(Button(side+21,sy+349,222,34,found==3 ? "Open ticket album" : $"Track tickets    {found} / 3",false,true,15)) {
+                if(found==3) OpenLog(true);
+                else { Follow(Search.Ticket); Show(Page.Field); }
             }
             if(Button(side+21,sy+389,94,36,"Find me",false,true,15)) Locate();
             if(Button(side+121,sy+389,122,36,"World map",true,true,15)) worldMap=true;

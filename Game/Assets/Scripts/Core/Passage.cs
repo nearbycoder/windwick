@@ -96,13 +96,15 @@ namespace Windwick
                 Land(p);
                 RecallIsland();
             }
+            SignForCargo();
             X=0; Z=-9; Heading=0;
-            if(Destination==Port) Destination=NextPort;
+            if(Destination==Port) Destination=Parcel>=0 ? Recipient : NextPort;
             return true;
         }
         public bool NewSeason()
         {
             if(!Won || Afloat) return false;
+            ResetRun();
             Season++; paid=signals=0; Destination=1;
             Array.Clear(archive,0,Stages); Land(0);
             return true;
@@ -122,7 +124,8 @@ namespace Windwick
         public void Helm(float rudder,float thrust,bool fast,bool brake=false)
         {
             if(!Afloat || !(Math.Abs(rudder)<=1 && Math.Abs(thrust)<=1)) return;
-            Ticks++;
+            Ticks++; SeaTicks++;
+            float oldX=BoatX,oldZ=BoatZ;
             Course=(Course+rudder*Tick*(116-38*Math.Abs(Speed)/TopSpeed)+360)%360;
             float wanted=brake ? 0 : thrust*(thrust<0 ? 8 : fast ? TopSpeed : TopSpeed*.67f);
             float delta=Tick*(brake ? 48 : thrust==0 || wanted*Speed<0 ? 17 : 10);
@@ -134,13 +137,15 @@ namespace Windwick
             else if(Navigable(x,BoatZ)) { BoatX=x; Speed*=.95f; }
             else if(Navigable(BoatX,z)) { BoatZ=z; Speed*=.95f; }
             else Speed=0;
+            double dx=BoatX-oldX,dz=BoatZ-oldZ;
+            Metres+=Math.Sqrt(dx*dx+dz*dz);
         }
 
         // Only the active island needs a full simulation. A moored field has
         // no cargo in transit, so its three states and split stems fit in 2 bits.
         sealed class Record
         {
-            public byte[] Data;
+            public byte[] Data, Nap;
             public int Sold, Order;
             public float Work,PostX,PostZ;
             public bool PostUp;
@@ -152,13 +157,13 @@ namespace Windwick
             var bytes=new byte[(Cells+3)/4];
             for(int i=0;i<Cells;i++)
                 bytes[i/4]|=(byte)((split[i] ? 2 : (int)field[i])<<((i%4)*2));
-            archive[Port]=new Record{Data=bytes,Sold=Sold,Order=OrderSold,Work=work,PostUp=PostUp,PostX=PostX,PostZ=PostZ};
+            archive[Port]=new Record{Data=bytes,Nap=nap,Sold=Sold,Order=OrderSold,Work=work,PostUp=PostUp,PostX=PostX,PostZ=PostZ};
         }
         void RecallIsland()
         {
             Record r=archive[Port];
             if(r==null) return;
-            work=r.Work; PostUp=r.PostUp && level[5]>=2; PostX=r.PostX; PostZ=r.PostZ;
+            nap=r.Nap; work=r.Work; PostUp=r.PostUp && level[5]>=2; PostX=r.PostX; PostZ=r.PostZ;
             for(int i=0;i<Cells;i++)
             {
                 var b=(Bed)((r.Data[i/4]>>((i%4)*2))&3);

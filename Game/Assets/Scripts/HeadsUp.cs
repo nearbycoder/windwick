@@ -83,13 +83,14 @@ namespace Windwick
             }
             if(game.Quota>0) FloatText(29,88,282,25,$"{(game.Variety==1?"Local seed":"Gold grass")}   {game.SpecialtySold:N0} / {game.Quota:N0}",15,Accent);
 
-            EdgeFade(W-406,-4,415,196,true);
+            EdgeFade(W-633,-4,644,216,true);
             string tokens=game.Cash.ToString("N0");
             float tw=Mathf.Max(23,tokens.Length*13.6f);
             Image(mark,W-tw-65,17,31);
             FloatText(W-tw-32,14,tw+4,37,tokens,23,Gold,TextAnchor.MiddleRight);
             if(!useTouch)
             {
+                Shortcut(W-493,54,"I","Log",22);
                 Shortcut(W-411,54,"J","Orders",24);
                 if(game.CanClaim(game.Port)) Box(W-422,63,7,7,Gold,4);
                 Shortcut(W-298,54,"C","View",24);
@@ -112,10 +113,10 @@ namespace Windwick
             }
             if(pace || tapTools) FloatText(W-290,useTouch ? 115:82,260,25,(pace ? "Row pace" : "")+
                 (pace && tapTools ? "    ·    " : "")+(tapTools ? (trim && pull ? "Mow + collect" : trim ? "Mowing" : pull ? "Collecting" : "Tap tools") : ""),15,Accent,TextAnchor.MiddleRight);
-            if(readout || lineLock || turn!=null) {
+            if(readout || lineLock || turn!=null || drive!=null) {
                 float line=useTouch ? 151 : 114;
-                if(lineLock || turn!=null) {
-                    FloatText(W-283,line,252,27,turn!=null ? "Turning to the next row" : $"Locked   ·   {Mathf.Repeat(yaw,360):000}°",16,Accent,TextAnchor.MiddleRight);
+                if(lineLock || turn!=null || drive!=null) {
+                    FloatText(W-283,line,252,27,drive!=null ? $"Row    {drive.Distance(game):0.0} m    /    {drive.Cuttings(game):N0} cut" : turn!=null ? "Turning to the next row" : $"Locked   ·   {Mathf.Repeat(yaw,360):000}°",16,Accent,TextAnchor.MiddleRight);
                     line+=29;
                 }
                 if(readout) {
@@ -124,14 +125,18 @@ namespace Windwick
                     Progress(W-215,line+37,169,6,game.WorkFraction,game.WorkFraction<.3f ? Gold : Mint);
                 }
             }
-            if(game.GoalModule>=0) {
-                int i=game.GoalModule;
-                int cost=game.Price((Module)i);
+            if(game.SavingsTarget>0) {
+                int cost=game.SavingsTarget;
+                int expected=game.Cash+game.FlightWorth+game.BagWorth;
+                bool gated=game.GoalKit>=0 && !game.Available((Voyage.Kit)game.GoalKit);
                 bool funded=cost<=game.Cash;
                 float y=bagY+(search==Search.Order || game.CanClaim(game.Port) ? 125 : 84);
                 Box(26,y,258,51,Backing,13);
-                FloatText(39,y+1,231,30,Voyage.Modules[i]+(funded ? "   ·   Ready to fit" : $"   ·   {cost-game.Cash:N0} to go"),16,funded ? Gold : Soft);
-                Progress(39,y+34,230,5,(float)game.Cash/cost,funded ? Gold : Accent);
+                string status=funded ? gated ? $"{Voyage.KitGates[game.GoalKit]} lights" : "Ready to fit" :
+                    expected>=cost ? "Sell load" : $"{cost-game.Cash:N0} to go";
+                FloatText(39,y+1,231,30,game.SavingsName+"   ·   "+status,15,funded ? Gold : White);
+                Progress(39,y+34,230,5,(float)expected/cost,Alpha(Gold,.76f));
+                Box(39,y+34,230*Mathf.Min(1,(float)game.Cash/cost),5,funded ? Gold : Accent,3);
             }
             if(search==Search.Order || game.CanClaim(game.Port)) {
                 bool claim=game.CanClaim(game.Port);
@@ -170,9 +175,9 @@ namespace Windwick
             }
             if(placed) Waypoint(marker+Vector3.up*1.7f,"Pin",Coral);
             else if(focusBed>=0 && game.Bag<game.Capacity) {
-                string job=game.State(focusBed)==Bed.Loose ? "Collect" : search==Search.Order ? "Order" : System.Array.IndexOf(game.Pins,focusBed)>=0 ? "Contact" :
+                string job=search==Search.Ticket ? "Ticket" : game.State(focusBed)==Bed.Loose ? "Collect" : search==Search.Order ? "Order" : System.Array.IndexOf(game.Pins,focusBed)>=0 ? "Contact" :
                     game.NeedsType ? "Crop" : "Mow";
-                Waypoint(new Vector3(game.BedX(focusBed),1.32f,game.BedZ(focusBed)),job,search==Search.Order ? Coral : Accent);
+                Waypoint(new Vector3(game.BedX(focusBed),search==Search.Ticket ? 1.83f : 1.32f,game.BedZ(focusBed)),job,search==Search.Ticket ? Lilac : search==Search.Order ? Coral : Accent);
             }
             else if(game.Bag==game.Capacity && game.Level(Module.Bee)<2 && !game.NearPress)
                 PressMarker();
@@ -196,8 +201,13 @@ namespace Windwick
         }
         string Hint()
         {
+            if(drive!=null) return useTouch ? "Move or stop mowing to end the row" : "X   End row    ·    Steer or release Mow to stop";
             if(game.AtOrders) return useTouch ? "Orders   ·   Check the harbor board" : "E   Read harbor orders";
-            if(game.NearDock) return useTouch ? "Tap Board to set sail" : "E    Board motorboat     ·     M    Map";
+            if(game.NearDock) {
+                if(game.CanLoad) return useTouch ? "Log    ·    Freight available" : "E    Board motorboat     ·     I    Freight available";
+                if(game.Parcel>=0) return (useTouch ? "Board" : "E   Board")+"    ·    Deliver to "+Route.Ports[game.Recipient];
+                return useTouch ? "Tap Board to set sail" : "E    Board motorboat     ·     M    Map";
+            }
             if(focusBed>=0 && game.Bag<game.Capacity) return "";
             if(game.Bag>=game.Capacity && game.Level(Module.Bee)<2) return "Catcher full    ·    Walk to the press";
             if(game.Bag>0 && game.Transit<=0 && (game.Packed+game.Sold==game.Count || !game.Paid(game.Port) && game.OrderLeft==0 && !game.CanClaim(game.Port)))

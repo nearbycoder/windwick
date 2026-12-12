@@ -5,7 +5,7 @@ namespace Windwick
 {
     // Metres in a shared ocean. Shift the whole sea to keep the most detailed
     // geometry and harvest textures in the current meadow's local space.
-    public sealed class Archipelago
+    public sealed partial class Archipelago
     {
         public const float Tide=-.78f;
         static readonly string[] Trees={"pine","palm","cherry","cypress","mangrove","snowpine","cactus","ash","goldoak"};
@@ -65,6 +65,11 @@ namespace Windwick
             ocean=new GameObject("The Windwick archipelago").transform;
             Place(ocean,"water",new Vector3(600,Tide,400),2600,0,Sea,false);
             launch=Place(ocean,"launch",Vector3.zero);
+            mail=Place(launch,"mailcase",new Vector3(-.398f,.691f,-1.852f),.94f);
+            for(int j=0;j<pod.Length;j++) {
+                pod[j]=Place(ocean,"porpoise",Vector3.zero,1-j*.095f,0,null,false);
+                spray[j]=Place(ocean,"foamRing",Vector3.zero,1,0,null,false);
+            }
             spar=Place(launch,"yardarm",Vector3.zero);
             for(int j=0;j<pennants.Length;j++) pennants[j]=Place(spar,"signal"+j,new Vector3(.218f*(j-4),2.89f,-.868f),1,0,null,false);
             outboard=Place(launch,"outboard",new Vector3(0,0,-2.749f));
@@ -115,7 +120,7 @@ namespace Windwick
         }
         public void Anchor(Voyage g)
         {
-            game=g; Preview(-1); prevCourse=g.Course; steer=0;
+            game=g; Preview(-1); nextLeap=g.Metres+42; diveStart=-200; prevCourse=g.Course; steer=0;
             ocean.position=new Vector3(-g.Coast.CX,0,g.Coast.Mid-g.Coast.CZ);
         }
         public Vector3 At(float x,float z) => ocean.position+new Vector3(x,Tide,z);
@@ -147,9 +152,12 @@ namespace Windwick
                 tr.rotation=Quaternion.Euler(4*Mathf.Sin(t*1.43f+i),0,5*Mathf.Sin(t*1.66f-i));
             }
         }
-        public void Draw(float t,bool chart,bool world)
+        public void Draw(float t,bool chart,bool world,int previewHull,bool eco)
         {
-            Channel(t,chart);
+            Paint(previewHull>=0 ? previewHull : game.Hull);
+            mail.gameObject.SetActive(game.Parcel>=0);
+            Channel(t,chart || previewHull>=0);
+            Porpoises(chart || eco || previewHull>=0);
             float speed=game.Afloat ? Mathf.Clamp01(game.Speed/20) : 0;
             launch.position=Boat+Vector3.up*(.042f*Mathf.Sin(2.1f*t));
             float yaw=game.Afloat ? game.Course : 180;
@@ -172,7 +180,7 @@ namespace Windwick
             drive4.gameObject.SetActive(upgraded); drive3.gameObject.SetActive(!upgraded);
             spin=Mathf.Repeat(spin+game.Speed*131*dt,360);
             (upgraded ? drive4 : drive3).localRotation=Quaternion.Euler(0,0,spin);
-            wake.gameObject.SetActive(speed>.06f && !chart);
+            wake.gameObject.SetActive(speed>.06f && !chart && previewHull<0);
             wake.position=Boat; wake.rotation=Quaternion.Euler(0,yaw,0);
             wake.localScale=new Vector3(1,1,.4f+speed*.88f+Mathf.Sin(7*t)*.06f);
             float closest=138*138;

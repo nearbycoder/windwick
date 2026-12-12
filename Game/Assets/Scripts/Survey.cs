@@ -42,6 +42,10 @@ namespace Windwick
             Show(Page.Field); yield return Photo("Budget"); game.TrackModule(Module.Head);
             Show(Page.Bagging); yield return Photo("Bagging");
             Show(Page.Kits); yield return Photo("Kits");
+            OpenLog(true); yield return Photo("Album");
+            Follow(Search.Ticket); Show(Page.Field); pitch=12;
+            yaw=Mathf.Atan2(game.BedX(focusBed)-game.X,game.BedZ(focusBed)-game.Z)*Mathf.Rad2Deg;
+            yield return Photo("Stub"); pitch=27; yaw=0;
             Orders(0); yield return Photo("Orders");
             Follow(Search.Order); Show(Page.Field); yield return Photo("OrderTrail");
             Show(Page.Chart); yield return Photo("OrderMap");
@@ -93,6 +97,32 @@ namespace Windwick
             yield return Photo("Yard");
             yaw=134; pitch=11; yield return Photo("Board");
             game=new Voyage(); LoadPort();
+            trim=true; pace=true; quiet=false; yaw=0; pitch=21;
+            ToggleDrive();
+            for(int t=0;t<900 && drive!=null;t++) {
+                var next=new Controls {Trim=true, Pace=true};
+                if(!drive.Apply(game,ref next)) { StopDrive(); break; }
+                game.Step(next);
+                if(t==95) yield return Photo("StraightRow");
+            }
+            if(game.Z<game.Length-2 || drive!=null) Debug.LogError("Row failed to stop");
+            StartTurn();
+            for(int t=0;t<200 && turn!=null;t++) {
+                var next=new Controls();
+                if(turn.Apply(game,ref next)) turn=null;
+                game.Step(next); yaw=next.Heading;
+            }
+            ToggleDrive();
+            for(int t=0;t<900 && drive!=null;t++) {
+                var next=new Controls {Trim=true, Pace=true};
+                if(!drive.Apply(game,ref next)) { StopDrive(); break; }
+                game.Step(next);
+            }
+            trim=pace=false;
+            game=Voyage.Load(game.Save()); LoadPort();
+            if(game.Z>1.2f) Debug.LogError("Reverse row missed");
+            Show(Page.Chart); yield return Photo("Rows"); Show(Page.Field);
+            game=new Voyage(); LoadPort();
             // Exercise the physical dial with actual harvested cargo.
             var tester=new Pilot();
             bool halfChecked=false;
@@ -110,6 +140,7 @@ namespace Windwick
             yaw=game.Heading; pitch=31;
             yield return new WaitForSecondsRealtime(.65f);
             yield return Photo("GaugeFull");
+            game.TrackKit(Voyage.Kit.Skirts); yield return Photo("KitBudget"); game.TrackKit(Voyage.Kit.Skirts);
             Debug.Log($"Full dial {game.Bag}/{game.Capacity} angle {needle.localEulerAngles.z}");
             if(!halfChecked || game.Bag!=game.Capacity || !DialOK())
             { Debug.LogError("Catcher dial failed to track fill"); Application.Quit(4); yield break; }
@@ -134,9 +165,10 @@ namespace Windwick
             for(int port=0;port<Route.Stops;port++)
             {
                 if(port>0) {
+                    if(!game.TakeCase()) { Debug.LogError("Freight unavailable"); Application.Quit(10); yield break; }
                     Show(Page.Field); yaw=180; pitch=14;
                     var trip=new Crossing(port);
-                    bool crossed=false, boarded=false;
+                    bool crossed=false, boarded=false, wildlife=false;
                     for(int t=0;t<18000 && !crossed;t++)
                     {
                         crossed=trip.Drive(game);
@@ -145,18 +177,26 @@ namespace Windwick
                             if(port==1) {
                                 yield return Photo("Embarked");
                                 ToggleAssist(); yield return Photo("Assist"); assist=null; noticeTime=0;
-                                Show(Page.Chart); yield return Photo("Ocean"); Show(Page.Field);
+                                Show(Page.Chart); yield return Photo("Ocean");
+                                filter=2; yield return Photo("FreightRoute"); Show(Page.Field);
                             }
                         }
                         if(port==1) {
+                            if(!wildlife && game.Afloat && sea.Breaching) {
+                                wildlife=true; yaw=game.Course; yield return Photo("Pod");
+                            }
                             if(t==175) yield return Photo("Pier");
-                            if(t==394) {yaw=game.Course; yield return Photo("Cruise");}
+                            if(t==394) {
+                                yaw=game.Course; yield return Photo("Cruise"); bowView=true;
+                                yield return Photo("Bow"); useTouch=true; yield return Photo("BoatTouch");
+                                useTouch=false; bowView=false;
+                            }
                             if(game.Afloat && game.Dock<0 && game.BoatX>97 && game.BoatZ>-52 && t%16==0)
                             {yaw=game.Course; yield return Photo("Approach");}
                         }
                         if(t%(port==1 ? 16 : 220)==0) yield return null;
                     }
-                    if(!crossed || game.Port!=port) { Debug.LogError("Crossing failed"); Application.Quit(3); yield break; }
+                    if(!crossed || game.Port!=port || game.Shipments!=port) { Debug.LogError("Crossing failed"); Application.Quit(3); yield break; }
                     LoadPort(); Show(Page.Field);
                     yield return null;
                     if(port%Route.Legs==0 || port==1 || port==53) yield return Photo("Port"+(port+1));
@@ -184,6 +224,8 @@ namespace Windwick
                         for(int k=0;k<4;k++) game.Fit((Voyage.Kit)k);
                         if(!game.On(Voyage.Kit.Skirts)) Debug.LogError("Missing skirt");
                         Show(Page.Kits); yield return Photo("KitCheck");
+                        game.ReverseHitch(); game.CycleDispatch();
+                        yield return Photo("SettingsKits");
                         Inspect(); exhibit=2; orbitAngle=167; orbitTilt=32; magnification=1.06f; yield return Photo("Skirts");
                         Show(Page.Field);
                         if(game.PlacePost()) {
@@ -216,8 +258,12 @@ namespace Windwick
                 Show(Page.Arrival);
                 if(port==0) {
                     yield return Photo("Beacon");
+                    OpenLog(); yield return Photo("Manifest"); Show(Page.Arrival);
                     Orders(0); yield return Photo("Pay");
                     dispatch=true; yield return Photo("Dispatch"); Show(Page.Arrival);
+                }
+                if(port==50) {
+                    Show(Page.Kits); lateKits=true; yield return Photo("LateKits"); lateKits=false; Show(Page.Arrival);
                 }
                 if(port==8) yield return Photo("Glass");
                 if(port==31) yield return Photo("Frost");
@@ -226,6 +272,9 @@ namespace Windwick
             yield return Photo("Finale");
             yield return new WaitForSecondsRealtime(1.25f);
             yield return Photo("Return");
+            OpenLog(true); yield return Photo("Archive");
+            Show(Page.Boatyard);
+            hullPreview=1; yield return Photo("Atlantic"); hullPreview=7; yield return Photo("Midnight");
             Show(Page.Replant); yield return Photo("Replant");
             Orders(0); yield return Photo("Pending");
             Debug.Log($"Complete: {game.Time:F1}s, {game.Ranks} ranks, {game.Bagger} add-ons, {game.LifetimeSold} pressed");
@@ -245,6 +294,8 @@ namespace Windwick
             }
             if(!work.Pennant(0)) { Debug.LogError("District award missing"); Application.Quit(9); yield break; }
             game=work; LoadPort(); Orders(5); yield return Photo("District");
+            if(!game.TakeCase() || !game.PaintBoat(2)) Debug.LogError("Boatyard rewards");
+            Show(Page.Boatyard); hullPreview=2; yield return Photo("Boatyard");
             Show(Page.Field); quiet=true; yaw=180; pitch=12;
             var board=new Crossing(6);
             for(int i=0;!game.Afloat && i<3000;i++) {

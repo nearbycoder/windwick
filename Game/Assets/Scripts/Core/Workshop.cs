@@ -24,7 +24,9 @@ namespace Windwick
         public int Level(Module m) => level[(int)m];
         public int GoalModule { get; private set; }=-1;
         public void TrackModule(Module m) {
-            if((uint)m<Tracks) GoalModule=GoalModule==(int)m ? -1 : (int)m;
+            if((uint)m>=Tracks) return;
+            GoalKit=-1;
+            GoalModule=GoalModule==(int)m ? -1 : (int)m;
         }
         public int Ranks => level[0]+level[1]+level[2]+level[3]+level[4]+level[5];
         public string Item(Module m,int offset=0)
@@ -58,7 +60,7 @@ namespace Windwick
         static float WidthAt(int n) => n<=4 ? Radii[n] : 1.60f+.66f*Rise(n-4,25);
         static int BagAt(int n) => n<=4 ? Caps[n] : 1050+80*(n-4);
         static float PullAt(int n) => 1.12f+.24f*Math.Min(4,n)+1.39f*Rise(Math.Max(0,n-4),23);
-        static float FlightAt(int n) => n<3 ? TransitMax : n==3 ? 2.25f : 1.65f*(1-Rise(n-4,14))+.24f;
+        float FlightAt(int n) => (n<3 ? TransitMax : n==3 ? 2.25f : 1.65f*(1-Rise(n-4,14))+.24f)*(On(Kit.Express) ? .6f : 1);
         // Optional equipment. Lighting beacons unlocks the offer, never the purchase.
         public int Bagger {get; private set;}
         public bool AutoBag {get; private set;}
@@ -78,7 +80,7 @@ namespace Windwick
         public void ToggleBagger() { if(Bagger>0) AutoBag=!AutoBag; }
         int LoadAt(int n) => BagAt(n)*(Bagger>=2 ? 3 : 2)/2;
         public int Capacity => LoadAt(level[1]);
-        public float Radius => WidthAt(level[0])*(Special ? .90f : 1);
+        public float Radius => WidthAt(level[0])*(Special && !On(Kit.Extension) ? .90f : 1);
         public int Decks => level[0]<2 ? 1 : level[0]<4 ? 2 : 3;
         public float PullRadius => PullAt(level[2]);
         public float RoverRadius => .56f+.47f*Rise(level[4],14);

@@ -67,7 +67,10 @@ Shader "Windwick/Grass" {
         p.y+=.086*sin(3.14159*unfurl);
     } else if(cut) {
         float drop=smoothstep(.38,1,bed.g);
-        p.y*=lerp(.06,1,drop*drop);
+        p.y*=lerp(.078,1,drop*drop);
+        float lay=bed.a-.5;
+        p.xz+=float2(.034,.065)*lay*h*(1-drop);
+        base*=1+.34*lay*(1-drop);
         p.xz+=ahead*h*drop*(1-drop)*1.18;
     } else {
         if(state>.08) p.y*=.48;

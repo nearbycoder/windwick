@@ -97,6 +97,8 @@ namespace Windwick
     {
         int leg;
         readonly Fairway path;
+        public Fairway Course => path;
+        public int CurrentLeg => leg;
         public Navigator(Voyage g,int port)
         {
             if(!g.Afloat) throw new InvalidOperationException("Board first");

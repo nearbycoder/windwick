@@ -13,6 +13,7 @@ namespace Windwick
         public float DockZ => CZ-Mid+Berth;
         public readonly bool[] Soil, Plot;
         public readonly int Plots;
+        public readonly int[] Stubs=new int[3];
         public readonly int Beds;
         public readonly float TowerX,MillX,MillZ;
         public readonly System.Collections.Generic.List<(float x,float z)> Trees=new System.Collections.Generic.List<(float,float)>();
@@ -78,6 +79,15 @@ namespace Windwick
                     Soil[j]=true; Beds++;
                     if(Voyage.InPlot(port,x/Half,z/Mid)) { Plot[j]=true; Plots++; }
                 }
+            }
+            // A third of a turn apart, near the outer fringe of the crop.
+            for(int j=0;j<3;j++) {
+                double a=port*2.39996+Tau*j/3-.92;
+                float r=Sample(grass,a)*(.78f+.07f*((j+port)%3));
+                int col=(int)((Half+Math.Cos(a)*r)/Voyage.Pitch);
+                int row=(int)((Mid+Math.Sin(a)*r)/Voyage.Pitch);
+                while(!Soil[row*w+col]) col+=col<w/2 ? 1 : -1;
+                Stubs[j]=row*w+col;
             }
         }
         static float Sample(float[] data,double angle)

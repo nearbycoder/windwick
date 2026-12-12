@@ -98,7 +98,8 @@ namespace Windwick
         public Action<string> Notice;
         float work, rover, active;
         Bed[] field;
-        byte[] breed;
+        byte[] breed,nap;
+        public bool AgainstGrain(int i) => (nap[i/8] & (1<<(i%8)))!=0;
         bool[] split;
         public bool Split(int i) => split[i];
         int manifest, flightCapacity;
@@ -120,6 +121,7 @@ namespace Windwick
         {
             Port = port;
             field = new Bed[Cells];
+            nap=new byte[(Cells+7)/8];
             breed = new byte[Cells]; split=new bool[Cells]; manifest=flightCapacity=0;
             cargo = new int[Cells];
             UpdateMotor();
@@ -200,13 +202,13 @@ namespace Windwick
             int n=level[4];
             if(n==0) return;
             float dx=X-RoverX,dz=Z-RoverZ;
-            if(WingOffset>0) {
+            if(WingOffset!=0) {
                 float a=Heading*(float)Math.PI/180;
                 float sideX=WingOffset*(float)Math.Cos(a),sideZ=-WingOffset*(float)Math.Sin(a);
                 if(Coast.Walkable(X+sideX,Z+sideZ)) { dx+=sideX; dz+=sideZ; }
             }
             float dist=(float)Math.Sqrt(dx*dx+dz*dz);
-            float trail=WingOffset>0 ? 1.1f : 2.1f;
+            float trail=WingOffset!=0 ? 1.1f : 2.1f;
             if(dist>trail)
             {
                 float factor=Math.Min(1,(dist-trail)*.19f)/dist;
@@ -264,11 +266,11 @@ namespace Windwick
             if (Bag>0 && (NearPress || PostUp && Distance(PostX,PostZ)<1.65f)) Unload(false);
             if (c.Interact && NearLight && !Lit)
             {
-                if(Ready) { Lit=true; signals|=1UL<<Port; return; }
+                if(Ready) { Lit=true; signals|=1UL<<Port; CheckFinish(); return; }
                 if(HarvestReady) { Notice?.Invoke("Upgrade the required equipment"); return; }
                 Notice?.Invoke(Contacts<Pins.Length ? "Recover the missing brass contacts" : SpecialtySold<Quota ? "Deliver the special crop" : $"Press {Goal-Sold:N0} more cuttings");
             }
-            if(helper>=2 && Transit==0 && Bag>0 && (Bag>=Capacity || c.Send || SendFinal))
+            if(helper>=2 && Transit==0 && Bag>0 && (Bag>=Capacity || c.Send || SendFinal || AutoDispatch))
             {
                 manifest=Bag; bagTokens=0;
                 flightCapacity=Capacity;
@@ -293,12 +295,12 @@ namespace Windwick
             }
             if((c.Pull || AutoBag && c.Trim) && vacuum<=0 && Loose>0)
             {
-                Sweep(X+dx*1.36f,Z+dz*1.36f,WorkingReach,true,6+Level(Module.Fan)*6,Handler.Mower,dx,dz);
-                vacuum=.065f;
+                Sweep(X+dx*1.36f,Z+dz*1.36f,WorkingReach,true,IntakeBatch,Handler.Mower,dx,dz);
+                vacuum=On(Kit.Turbine) ? .04f : .065f;
             }
             if(helper>0 && Transit==0 && bee<=0 && Loose>0)
             {
-                Sweep(X,Z,1.65f+3.8f*Rise(helper,6)+1.67f*Rise(level[2],8),true,4*helper+Level(Module.Fan)*2,Handler.Courier);
+                Sweep(X,Z,ScoutReach,true,4*helper+Level(Module.Fan)*2,Handler.Courier);
                 bee=.12f;
             }
             FollowTrail();
@@ -372,6 +374,9 @@ namespace Windwick
                     }
                     split[i]=false;
                     Loose++; field[i]=Bed.Loose;
+                    // One bit of lay survives bagging and pressing. Opposite
+                    // headings on adjacent passes give opposite reflectance.
+                    if((Heading+360+45)%360>=180) nap[i/8]|=(byte)(1<<(i%8));
                 }
                 Changed?.Invoke(i,field[i],handler);
                 // The fitted chute captures the fresh cut before the suction
@@ -390,6 +395,7 @@ namespace Windwick
             Loose--; field[i]=Bed.Packed;
             if(Variety>0 && breed[i]==Variety) SpecialtyBag++;
             if(Coast.Plot[i]) OrderPacked++;
+            Recover(i);
             if(Array.IndexOf(Pins,i)<0) return;
             Contacts++;
             Notice?.Invoke($"Brass contact recovered   {Contacts} / {Pins.Length}");
