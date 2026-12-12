@@ -13,11 +13,14 @@ namespace Windwick
         public float DockZ => CZ-Mid+Berth;
         public readonly bool[] Soil, Plot;
         public readonly int Plots;
+        // Low bits of four 2-bit cells, aligned with archived field bytes.
+        internal readonly byte[] SoilPairs,PlotPairs;
         public readonly int[] Stubs=new int[3];
         public readonly int Beds;
         public readonly float TowerX,MillX,MillZ;
         public readonly System.Collections.Generic.List<(float x,float z)> Trees=new System.Collections.Generic.List<(float,float)>();
         public readonly System.Collections.Generic.List<(float x,float z,float yaw)> Poles=new System.Collections.Generic.List<(float,float,float)>();
+        readonly float interiorSquared;
         readonly float[] lip=new float[Samples], grass=new float[Samples];
         static readonly Coastline[] all=new Coastline[Route.Stops];
         public static Coastline At(int p) => all[p]??(all[p]=new Coastline(p));
@@ -59,6 +62,14 @@ namespace Windwick
                 if(Math.Abs(x)<6 || Near(x,z,TowerX,Mid+4.75f,5.45f) || Near(x,z,MillX,MillZ,4.4f)) continue;
                 if((j+port)%7!=0) Trees.Add((x,z));
             }
+            // Inside the nearest obstruction the full shoreline test and
+            // tree loop cannot reject a point. Retain a margin at the edge.
+            float safe=Mid+4.75f-2.74f;
+            safe=Math.Min(safe,(float)Math.Sqrt(MillX*MillX+MillZ*MillZ)-2.22f);
+            foreach(float radius in lip) safe=Math.Min(safe,radius-.46f);
+            foreach(var tree in Trees) safe=Math.Min(safe,(float)Math.Sqrt(tree.x*tree.x+tree.z*tree.z)-.44f);
+            safe=Math.Max(0,safe-.02f);
+            interiorSquared=safe*safe;
             Poles.Add((-5.77f,-.68f,-40));
             int count=2*Mid>45 ? 4 : 2;
             for(int k=1;k<=count;k++)
@@ -71,13 +82,16 @@ namespace Windwick
             }
             Poles.Add((TowerX>0 ? -1.65f : 1.65f,2*Mid+3.94f,-90));
             Soil=new bool[w*d]; Plot=new bool[w*d];
+            SoilPairs=new byte[(w*d+3)/4]; PlotPairs=new byte[SoilPairs.Length];
             for(int j=0;j<Soil.Length;j++)
             {
                 float x=(j%w+.5f)*Voyage.Pitch-Half,z=(j/w+.5f)*Voyage.Pitch-Mid;
                 float radius=Sample(grass,Math.Atan2(z,x));
                 if(x*x+z*z<radius*radius) {
                     Soil[j]=true; Beds++;
-                    if(Voyage.InPlot(port,x/Half,z/Mid)) { Plot[j]=true; Plots++; }
+                    byte bit=(byte)(1<<((j%4)*2));
+                    SoilPairs[j/4]|=bit;
+                    if(Voyage.InPlot(port,x/Half,z/Mid)) { Plot[j]=true; Plots++; PlotPairs[j/4]|=bit; }
                 }
             }
             // A third of a turn apart, near the outer fringe of the crop.
@@ -104,6 +118,7 @@ namespace Windwick
         {
             if(Math.Abs(x)<1.14f && z>=Pier-3.12f && z<-6) return true;
             float dz=z-Mid;
+            if(x*x+dz*dz<interiorSquared) return true;
             if(Edge(x,dz)>=-.46f) return false;
             if(Near(x,dz,TowerX,Mid+4.75f,2.74f) || Near(x,dz,MillX,MillZ,2.22f)) return false;
             foreach(var trunk in Trees) if(Near(x,dz,trunk.x,trunk.z,.44f)) return false;

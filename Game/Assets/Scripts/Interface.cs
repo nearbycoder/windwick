@@ -9,6 +9,7 @@ namespace Windwick
             Milk=RGB("fff9de"), Mint=RGB("83ebce"), Pale=RGB("c2dfd9"), Red=RGB("ff895f");
         static Color Alpha(Color c,float a) { c.a=a; return c; }
         static readonly Color Panel=Alpha(Deep,.91f);
+        static readonly Color Secondary=RGB("225464"),Disabled=RGB("294956"),Bevel=RGB("c78832");
         Font book,heavy;
         Texture2D logo,shade,mark,helperIcon,pressIcon,relayIcon;
         Texture2D[] badges;
@@ -51,10 +52,10 @@ namespace Windwick
         {
             var rect=new Rect(x,y,w,h);
             bool hover=on && rect.Contains(Event.current.mousePosition);
-            Color fill=primary ? Gold : RGB("225464");
+            Color fill=primary ? Gold : Secondary;
             if(hover) fill=Color.Lerp(fill,Color.white,.15f);
-            if(primary && on) Box(x,y+2,w,h,RGB("c78832"),h*.5f);
-            Box(x,y,w,h,on ? fill : RGB("294956"),h*.5f);
+            if(primary && on) Box(x,y+2,w,h,Bevel,h*.5f);
+            Box(x,y,w,h,on ? fill : Disabled,h*.5f);
             Mid(x,y,w,h,title,size,on ? primary ? Ink : Milk : Alpha(Pale,.65f));
             return on && GUI.Button(rect,GUIContent.none,GUIStyle.none);
         }
@@ -70,6 +71,10 @@ namespace Windwick
         }
         void OnGUI()
         {
+            // All controls have fixed rectangles. Desktop play only paints
+            // a HUD, while menus and touch still receive pointer events.
+            var type=Event.current.type;
+            if(type==EventType.Layout || Playing && !useTouch && type!=EventType.Repaint) return;
             if(label==null) label=new GUIStyle{clipping=TextClipping.Clip};
             Rect safe=Screen.safeArea;
             if(safe.width<=0 || safe.height<=0) safe=new Rect(0,0,Screen.width,Screen.height);
@@ -80,7 +85,18 @@ namespace Windwick
             if(page==Page.Inspect) { Showroom(); return; }
             if(page==Page.Boatyard) { Boatyard(); return; }
             if(page==Page.Title) { Title(); return; }
-            if(Playing) { if(game.Afloat) SeaHud(); else Hud(); return; }
+            if(Playing) {
+                if(game.Afloat) SeaHud(); else Hud();
+                if(showFrames && (!quiet || useTouch) && meter.Label.Length>0) {
+                    float x=useTouch ? W*.5f-105 : 24;
+                    // Keep the dock prompt above the touch readout. The desktop
+                    // helm has a long keyboard guide across the bottom edge.
+                    float y=game.Afloat ? H-(useTouch ? 61 : 123) : H-(useTouch ? 100 : 63);
+                    Box(x,y,210,34,Backing,17);
+                    Mid(x,y,210,34,meter.Label,15,White);
+                }
+                return;
+            }
             if(page==Page.Chart) { Chart(); return; }
             if(page==Page.Arrival) { Arrival(); return; }
             Box(-W,-H,W*3,H*3,Alpha(Deep,.35f));
@@ -230,8 +246,8 @@ namespace Windwick
         }
         void Pause()
         {
-            float x=W*.5f-320,y=H*.5f-307;
-            Sheet(x,y,640,614);
+            float x=W*.5f-320,y=H*.5f-328;
+            Sheet(x,y,640,656);
             if(Button(x+32,y+23,174,37,"Ship’s log",false,true,17)) { OpenLog(); return; }
             if(Button(x+217,y+23,140,37,"Orders",false,true,17)) { Orders(game.Port); return; }
             int minute=(int)(Harbor.Hour(game.Time)*60);
@@ -269,11 +285,15 @@ namespace Windwick
             Text(x+375,y+471,126,37,"Next turn",17,Pale);
             if(Button(x+504,y+471,100,37,leftNext ? "Left" : "Right",false,!game.Afloat,16)) leftNext=!leftNext;
             if(game.Won && !game.Afloat && Button(x+342,y+276,143,34,"Finale",false,true,16)) Show(Page.Arrival);
-            if(Button(x+34,y+545,189,45,"Resume",true,true,18)) { Save(); Show(Page.Field); }
-            if(Button(x+237,y+545,179,45,game.Afloat ? bowView ? "Chase view" : "Bow view" : raised ? "Lower view" : "Raise view",false,true,17)) {
+            Text(x+34,y+520,168,37,"Frame target",17,Pale);
+            if(Button(x+218,y+520,84,37,$"{frameCap} fps",false,true,15)) CycleRate();
+            Text(x+375,y+520,126,37,"Frame stats",17,Pale);
+            if(Button(x+504,y+520,100,37,showFrames ? "On" : "Off",false,true,16)) showFrames=!showFrames;
+            if(Button(x+34,y+587,189,45,"Resume",true,true,18)) { Save(); Show(Page.Field); }
+            if(Button(x+237,y+587,179,45,game.Afloat ? bowView ? "Chase view" : "Bow view" : raised ? "Lower view" : "Raise view",false,true,17)) {
                 if(game.Afloat) bowView=!bowView; else raised=!raised;
             }
-            if(Button(x+430,y+545,174,45,"Save & leave",false,true,17)) { Save(); Show(Page.Title); }
+            if(Button(x+430,y+587,174,45,"Save & leave",false,true,17)) { Save(); Show(Page.Title); }
         }
         void ResetPanel()
         {

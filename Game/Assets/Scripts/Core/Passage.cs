@@ -43,7 +43,7 @@ namespace Windwick
         {
             get {
                 if(!Afloat) return -1;
-                for(int i=0;i<Stages;i++)
+                foreach(int i in SeaIndex.Nearby(BoatX,BoatZ))
                 {
                     var c=Coastline.At(i);
                     float x=BoatX-c.CX,z=BoatZ-c.DockZ;
@@ -109,10 +109,33 @@ namespace Windwick
             Array.Clear(archive,0,Stages); Land(0);
             return true;
         }
+        // A 32 m bucket includes every coast whose existing 80 m test
+        // can intersect it. The exact shoreline and pier checks are unchanged.
+        static class SeaIndex
+        {
+            const int Across=48,High=36;
+            static readonly int[][] bins=Build();
+            static int[][] Build() {
+                var result=new int[Across*High][];
+                var ids=new int[Stages];
+                for(int i=0;i<result.Length;i++) {
+                    int count=0;
+                    float x=(i%Across)*32-140+16,z=(i/Across)*32-150+16;
+                    for(int j=0;j<Stages;j++) {
+                        var c=Coastline.At(j);
+                        if(Math.Abs(x-c.CX)<=96 && Math.Abs(z-c.CZ)<=96) ids[count++]=j;
+                    }
+                    var bin=result[i]=new int[count];
+                    Array.Copy(ids,bin,count);
+                }
+                return result;
+            }
+            public static int[] Nearby(float x,float z) => bins[((int)(z+150)>>5)*Across+((int)(x+140)>>5)];
+        }
         public static bool Navigable(float x,float z,float pad=0)
         {
             if(!(x>=-140 && x<=1370 && z>=-150 && z<=1000)) return false;
-            for(int i=0;i<Stages;i++)
+            foreach(int i in SeaIndex.Nearby(x,z))
             {
                 var c=Coastline.At(i);
                 float dx=x-c.CX,dz=z-c.CZ;
@@ -145,7 +168,7 @@ namespace Windwick
         // no cargo in transit, so its three states and split stems fit in 2 bits.
         sealed class Record
         {
-            public byte[] Data, Nap;
+            public byte[] Data, Nap, Encoded, Stripes;
             public int Sold, Order;
             public float Work,PostX,PostZ;
             public bool PostUp;

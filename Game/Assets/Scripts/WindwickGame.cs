@@ -14,7 +14,13 @@ namespace Windwick
         Camera view;
         Page page;
         bool hasJourney, eco, steady, captured, useTouch, survey;
-        bool raised, pace, tapTools, recovered;
+        bool raised, pace, tapTools, recovered, showFrames;
+        int frameCap;
+        readonly FrameMeter meter=new FrameMeter();
+        void CycleRate() {
+            frameCap=frameCap==30 ? 60 : frameCap==60 ? 120 : 30;
+            Application.targetFrameRate=frameCap;
+        }
         bool lineLock,leftNext,readout,daylight;
         float surveyHour=-1;
         RowTurn turn;
@@ -68,7 +74,8 @@ namespace Windwick
 
         void Awake()
         {
-            survey=Array.IndexOf(Environment.GetCommandLineArgs(),"-windwickSurvey")>=0;
+            bool profile=Array.IndexOf(Environment.GetCommandLineArgs(),"-windwickProfile")>=0;
+            survey=profile || Array.IndexOf(Environment.GetCommandLineArgs(),"-windwickSurvey")>=0;
             useTouch=Application.isMobilePlatform || (Input.touchSupported && !Input.mousePresent);
             bowView=PlayerPrefs.GetInt("bowView",0)!=0;
             eco=PlayerPrefs.GetInt("light",useTouch ? 1:0)!=0;
@@ -80,13 +87,19 @@ namespace Windwick
             daylight=!survey && PlayerPrefs.GetInt("daylight",0)!=0;
             readout=!survey && PlayerPrefs.GetInt("readout",0)!=0;
             fov=survey ? 67 : Mathf.Clamp(PlayerPrefs.GetFloat("fov",67),55,87);
-            Application.targetFrameRate=useTouch ? 60 : 120;
+            if(survey) eco=steady=bowView=useTouch=false;
+            int standard=useTouch ? 60 : 120;
+            frameCap=survey ? standard : PlayerPrefs.GetInt("frameCap",standard);
+            if(frameCap!=30 && frameCap!=60 && frameCap!=120) frameCap=standard;
+            showFrames=!survey && PlayerPrefs.GetInt("showFrames",0)!=0;
+            Application.targetFrameRate=profile ? -1 : frameCap;
             Application.runInBackground=survey;
             QualitySettings.vSyncCount=0;
             QualitySettings.shadowDistance=46;
             QualitySettings.shadowCascades=2;
             QualitySettings.shadowResolution=ShadowResolution.High;
             QualitySettings.antiAliasing=eco ? 0 : 4;
+            useGUILayout=false;
             Models.Import();
             InitArt();
             view=new GameObject("Island camera").AddComponent<Camera>();
@@ -108,7 +121,8 @@ namespace Windwick
             LoadPort();
             Show(Page.Title);
             PositionCamera(0);
-            if(survey) StartCoroutine(Survey());
+            if(profile) StartCoroutine(ProfileRun());
+            else if(survey) StartCoroutine(Survey());
         }
 
         void LoadPort()
@@ -128,6 +142,7 @@ namespace Windwick
         }
         void Show(Page next)
         {
+            meter.Reset();
             page=next; captured=Pointer;
             if(!Playing) { velocity=Vector3.zero; assist=null; turn=null; drive=null; }
             table.gameObject.SetActive(next==Page.Inspect);
@@ -162,6 +177,8 @@ namespace Windwick
             PlayerPrefs.SetString(Slot,data);
             PlayerPrefs.SetInt("pace",pace?1:0);
             PlayerPrefs.SetInt("tapTools",tapTools?1:0);
+            PlayerPrefs.SetInt("frameCap",frameCap);
+            PlayerPrefs.SetInt("showFrames",showFrames?1:0);
             PlayerPrefs.SetInt("light",eco?1:0);
             PlayerPrefs.SetInt("steady",steady?1:0);
             PlayerPrefs.SetInt("bowView",bowView?1:0);
@@ -192,6 +209,7 @@ namespace Windwick
         {
             float dt=Mathf.Min(.08f,Time.unscaledDeltaTime);
             simClock+=dt;
+            if(showFrames && Playing) meter.Record(Time.unscaledDeltaTime);
             if(!survey) ReadInput(dt);
             if(Playing && !survey)
             {
@@ -232,7 +250,7 @@ namespace Windwick
                     if(!lit && game.Lit) Show(Page.Arrival);
                 }
                 if(!game.Afloat && placed && game.Distance(marker.x,marker.z)<1.6f) { placed=false; Notify("Reached your pin"); }
-                if(!game.Afloat && focusBed>=0 && (game.State(focusBed)>=Bed.Packed || search==Search.Order && game.OrderLeft==0)) Follow(search);
+                if(!game.Afloat && focusBed>=0 && (game.State(focusBed)>=Bed.Packed || search==Search.Order && game.OrderLeft==0 || search==Search.Crop && !game.NeedsType)) Follow(search);
                 saveClock+=dt;
                 if(saveClock>=12) Save();
             }
@@ -243,7 +261,7 @@ namespace Windwick
             bool world=page==Page.Chart && worldMap;
             Shader.SetGlobalFloat("_Atlas",world ? 1 : 0);
             int highlight=page==Page.Chart && !world ? lens :
-                Playing && !game.Afloat && !quiet ? (search==Search.Order ? 1 : search==Search.Loose ? 2 : 0) : 0;
+                Playing && !game.Afloat && !quiet ? (search==Search.Order ? 1 : search==Search.Loose ? 2 : search==Search.Crop ? 3 : 0) : 0;
             Shader.SetGlobalVector("_Lens",new Vector4(highlight==1 ? 1 : 0,highlight==2 ? 1 : 0,highlight==3 ? game.Variety : 0,0));
             harbor.SetSky(daylight || page==Page.Chart || page==Page.Boatyard || page==Page.Inspect ? 10.5f :
                 surveyHour>=0 ? surveyHour : Harbor.Hour(game.Time));

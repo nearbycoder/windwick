@@ -105,22 +105,19 @@ namespace Windwick
                 Place(root,"paver",new Vector3(0,-.032f,-4.35f-.84f*j-c.Mid),1,0,null,false);
             Place(root,"flag",new Vector3(Voyage.PressX-1.0f,0,Voyage.PressZ+.99f-c.Mid),1.34f,-35,null,false);
         }
-        int nearPort=-1;
-        Transform preview;
-        Mesh blades;
+        int nearPort=-1, visibilityMode=-1;
+        Vector3 lastBoat;
+        readonly Meadow.Approach preview=new Meadow.Approach();
         void Preview(int nearest)
         {
             if(nearest==nearPort) return;
-            if(preview) Object.Destroy(preview.gameObject);
-            if(blades) Object.Destroy(blades);
             nearPort=nearest;
-            if(nearest<0) return;
-            blades=Meadow.Offshore(game,nearest);
-            preview=Place(details[nearest],"Standing crop",Vector3.zero,1,0,null,false,blades);
+            if(nearest<0) preview.Hide();
+            else preview.Show(game,nearest,details[nearest]);
         }
         public void Anchor(Voyage g)
         {
-            game=g; Preview(-1); nextLeap=g.Metres+42; diveStart=-200; prevCourse=g.Course; steer=0;
+            game=g; visibilityMode=-1; Preview(-1); nextLeap=g.Metres+42; diveStart=-200; prevCourse=g.Course; steer=0;
             ocean.position=new Vector3(-g.Coast.CX,0,g.Coast.Mid-g.Coast.CZ);
         }
         public Vector3 At(float x,float z) => ocean.position+new Vector3(x,Tide,z);
@@ -183,11 +180,17 @@ namespace Windwick
             wake.gameObject.SetActive(speed>.06f && !chart && previewHull<0);
             wake.position=Boat; wake.rotation=Quaternion.Euler(0,yaw,0);
             wake.localScale=new Vector3(1,1,.4f+speed*.88f+Mathf.Sin(7*t)*.06f);
+            // The world relative to the pier is fixed during field play and
+            // while the chart is open. Only the boat can move between cells.
+            int mode=world ? 2 : chart ? 1 : 0;
+            var here=Boat;
+            if(mode==visibilityMode && (lastBoat-here).sqrMagnitude<.25f) return;
+            lastBoat=here; visibilityMode=mode;
             float closest=138*138;
             int nearest=-1;
             for(int i=0;i<islands.Length;i++)
             {
-                float dist=(islands[i].position-Boat).sqrMagnitude;
+                float dist=(islands[i].position-here).sqrMagnitude;
                 if(i!=game.Port && game.Afloat && dist<closest && !chart) { nearest=i; closest=dist; }
                 bool show=world || i!=game.Port && !chart && dist<305*305;
                 if(islands[i].gameObject.activeSelf!=show) islands[i].gameObject.SetActive(show);
@@ -198,7 +201,7 @@ namespace Windwick
                 if(details[i].gameObject.activeSelf!=high) details[i].gameObject.SetActive(high);
                 if(high) lanterns[i].gameObject.SetActive(game.Powered(i));
             }
-            if(!chart) Preview(nearest);
+            Preview(nearest);
         }
     }
 }

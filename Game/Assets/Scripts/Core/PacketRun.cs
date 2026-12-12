@@ -167,7 +167,12 @@ namespace Windwick
             w.Write(WingLeft); w.Write((byte)DispatchAt);
             w.Write((byte)(GoalKit+1));
             WriteStripe(w,nap);
-            foreach(var saved in archive) if(saved!=null) WriteStripe(w,saved.Nap);
+            foreach(var saved in archive) if(saved!=null) {
+                if(saved.Stripes!=null) { w.Write(saved.Stripes); continue; }
+                int start=(int)w.BaseStream.Position;
+                WriteStripe(w,saved.Nap);
+                saved.Stripes=WrittenBlock((MemoryStream)w.BaseStream,start);
+            }
         }
         bool ReadRun(BinaryReader r,bool legacy)
         {

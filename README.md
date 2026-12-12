@@ -1,5 +1,5 @@
 <p align="center"><img src="Game/Assets/Resources/Type/Wordmark.png" width="430" alt="Windwick"></p>
-<p align="center"><a href="https://nearbycoder.github.io/windwick/"><b>Play in your browser</b></a> · <a href="https://github.com/nearbycoder/windwick/releases/latest">Download a build</a> · <a href="Docs/Design.md">Design and playtesting</a> · <a href="Docs/PacketRun.md">What's new in 0.5.0</a></p>
+<p align="center"><a href="https://nearbycoder.github.io/windwick/"><b>Play in your browser</b></a> · <a href="https://github.com/nearbycoder/windwick/releases/latest">Download a build</a> · <a href="Docs/Design.md">Design and playtesting</a> · <a href="Docs/Performance.md">What's new in 0.5.1</a></p>
 
 A storm cut the lighthouse cable. The islands have backup generators, but the ferry needs a clear line of lights all the way home. Harvest the wild meadows, press cuttings into fuel, and find the lost brass contacts. Take your motorboat anywhere in an open archipelago of **54 islands across nine regions**.
 
@@ -36,7 +36,7 @@ Each of the nine districts offers six jobs. The shapes range from a circular lan
 
 ## Mowing and bagging
 
-The needle on the right handle reads **catcher fill**. Pressing your clippings empties the catcher and adds to **Lamp fuel**. The mower itself never needs gas.
+The needle on the right handle reads **catcher fill**. At 90%, the HUD counts down the cuttings needed for the 20% bonus. The ring turns gold only when the bag is full. Pressing your clippings empties the catcher and adds to **Lamp fuel**. The mower itself never needs gas.
 
 Press **C** to look over the groundskeeper's shoulder. The cutter follows the deck as you turn. Loose clippings sit above the darker stubble until your brush, rover or Bumble gathers them.
 
@@ -115,9 +115,11 @@ Open **Tab → Inspect mower** to preview all eight finishes. Harbor teal is you
 
 On touchscreens, play in landscape. Drag the left side to move, the right side to look, and hold **Mow** or **Collect**. Select **Raise view** in the pause menu for the overhead camera. Use **Board** and **Dock** by a pier. Drive with the left stick and push it all the way forward for boost. Hold **Brake** as you approach the pier. Pinch to zoom the island map or the mower preview. Tap **Row left** or **Row right** to turn. The pause menu includes Eco graphics, look speed, camera motion, field of view, cut rate and Row pace. Tap the clock to switch between the 20-minute island day and fixed daylight. Set **Tool buttons** to **Tap** to switch mowing and collection on and off with single taps or clicks.
 
-Use **Plot**, **Loose** or **Crop** on the island map to highlight an order, clippings or the local quota crop. **Find loose clippings** leads you to the nearest pile. Tapping a walkable spot places a pin that disappears when you arrive.
+Choose **Frame target** in Pause to cycle through 30, 60 and 120 fps. The display or browser may limit the actual rate. Turn on **Frame stats** to see average fps and the longest frame in the last sample, refreshed about every 0.75 seconds. You can change the target independently of Eco graphics.
 
-The game saves locally during play, on purchases, when boarding or docking, and when pausing. Pick **Save & leave** before closing the browser. Saves belong to the current device and browser profile. Saves from 0.1.0, 0.2.0, 0.3.1 and 0.4.0 load in this version. Previously collected grass counts toward your tickets. The ship’s log measures active game time. Imported journeys start a partial clock and qualify for a best time from their next season. After the finale, **Keep exploring** leaves the islands as you found them. **Plant another season** regrows the meadows and keeps your tokens, gear, sweep awards, both paint collections, tickets, signal flags and your best time. Return to the finale from Pause while ashore. Claim outstanding payments before replanting. Freight and orders reset each season.
+Use **Plot**, **Loose** or **Crop** on the island map to highlight an order, clippings or the local quota crop. Choose **Crop**, then **Track gold grass** or **Track local seed**, to follow only the variety you need. The map counts what you have packed separately from what you still need to collect. **Find loose clippings** leads you to the nearest pile. Tapping a walkable spot places a pin that disappears when you arrive.
+
+The game saves locally during play, on purchases, when boarding or docking, and when pausing. Pick **Save & leave** before closing the browser. Saves belong to the current device and browser profile. Saves from 0.1.0, 0.2.0, 0.3.1, 0.4.0 and 0.5.0 load in this version. Previously collected grass counts toward your tickets. The ship’s log measures active game time. Imported journeys start a partial clock and qualify for a best time from their next season. After the finale, **Keep exploring** leaves the islands as you found them. **Plant another season** regrows the meadows and keeps your tokens, gear, sweep awards, both paint collections, tickets, signal flags and your best time. Return to the finale from Pause while ashore. Claim outstanding payments before replanting. Freight and orders reset each season.
 
 ![Approaching a harbor by motorboat](Docs/Approach.jpg)
 
@@ -134,14 +136,19 @@ The shell helpers default to a Unity Hub installation on macOS. Set UNITY to the
 ```sh
 Tools/test.sh
 Tools/test.sh --sail
+Tools/test.sh --tours
+Tools/test.sh --performance
 Tools/unity.sh Mac
 Tools/survey.sh
+Tools/profile.sh
 Tools/unity.sh Web
 Tools/unity.sh Linux
 Tools/unity.sh Windows
 Tools/unity.sh Android
 Tools/unity.sh IOS
 ```
+
+The [performance notes](Docs/Performance.md) describe the 20 shuffled tours, the save benchmark and the eight rendering scenarios. The automated player runs use an isolated voyage.
 
 Output goes to Builds. The iOS target generates the Xcode project in Builds/iOS. Choose your development team and provisioning settings in Xcode. The Web build includes the custom template and a .nojekyll file for static hosting.
 

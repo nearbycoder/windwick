@@ -6,7 +6,11 @@ namespace Windwick
     public sealed partial class WindwickGame
     {
         Texture2D vignette,edge;
-        readonly Texture2D[] rings=new Texture2D[51];
+        Texture2D ring;
+        int gaugeStep=-1;
+        readonly Color32[] dialPixels=new Color32[96*96];
+        readonly byte[] sector=new byte[96*96];
+        readonly Color32[,] dialShades=new Color32[3,96*96];
         bool quiet;
         static readonly Color White=RGB("fffdf2"), Soft=RGB("cde9e6"), Night=RGB("092832");
         static readonly Color Hair=Alpha(Soft,.16f);
@@ -27,12 +31,12 @@ namespace Windwick
                 float radial=Mathf.Sqrt(Mathf.Pow(2*a-1,2)+Mathf.Pow(2*b-1,2));
                 edge.SetPixel(i,j,Alpha(Night,.72f*(1-Mathf.SmoothStep(0,1,radial))));
             }
-            vignette.Apply(); edge.Apply();
+            vignette.Apply(false,true); edge.Apply(false,true);
+            PrepareDial();
         }
-        Texture2D Gauge(int amount)
+        void PrepareDial()
         {
-            if(rings[amount]) return rings[amount];
-            var tex=new Texture2D(96,96,TextureFormat.RGBA32,false);
+            ring=new Texture2D(96,96,TextureFormat.RGBA32,false);
             for(int i=0;i<96;i++)
             for(int j=0;j<96;j++)
             {
@@ -40,11 +44,25 @@ namespace Windwick
                 float a=Mathf.Repeat(Mathf.Atan2(x,y)/(Mathf.PI*2),1);
                 float r=Mathf.Sqrt(x*x+y*y);
                 float stroke=Mathf.Clamp01(3.3f-Mathf.Abs(42-r));
-                var c=Color.Lerp(Alpha(Night,.50f),a<amount/50f ? amount==50 ? Gold : Accent : Alpha(White,.34f),stroke);
-                c.a*=Mathf.Clamp01(46-r);
-                tex.SetPixel(i,j,c);
+                int id=j*96+i;
+                sector[id]=(byte)(50*a);
+                for(int k=0;k<3;k++) {
+                    var c=Color.Lerp(Alpha(Night,.50f),k==0 ? Alpha(White,.34f) : k==1 ? Accent : Gold,stroke);
+                    c.a*=Mathf.Clamp01(46-r);
+                    dialShades[k,id]=c;
+                }
             }
-            tex.Apply(false,true); rings[amount]=tex; return tex;
+        }
+        Texture2D Gauge(int amount)
+        {
+            if(amount==gaugeStep) return ring;
+            int tint=amount==50 ? 2 : 1;
+            for(int i=0;i<dialPixels.Length;i++)
+                dialPixels[i]=dialShades[sector[i]<amount ? tint : 0,i];
+            ring.SetPixelData(dialPixels,0);
+            ring.Apply(false,false);
+            gaugeStep=amount;
+            return ring;
         }
         void FloatText(float x,float y,float w,float h,string s,int size,Color color,TextAnchor align=TextAnchor.MiddleLeft)
         {
@@ -102,14 +120,14 @@ namespace Windwick
             float bagY=game.Quota>0 ? 125 : 94;
 
             float f=(float)game.Bag/game.Capacity;
-            Image(Gauge(Mathf.RoundToInt(f*50)),25,bagY,55);
+            Image(Gauge(Voyage.GaugeStep(game.Bag,game.Capacity)),25,bagY,55);
             Image(badges[1],36,bagY+10,33);
             FloatText(89,bagY+1,211,29,$"{game.Bag:N0} / {game.Capacity:N0}",19,f>=1 ? Gold : White);
             string device=game.Special && (!pull || trim) ? Route.Specialty[game.Region] : game.Item(pull&&!trim ? Module.Fan : Module.Head);
             FloatText(90,bagY+26,222,23,game.Transit>0 ? $"Bumble   {game.InFlight:N0}   ·   {game.Transit:0.0}s" : game.AutoBag ? "Auto-bag on" : device,15,Soft);
             if(game.Bag>0) {
                 Image(mark,90,bagY+54,18);
-                FloatText(114,bagY+49,200,26,$"{game.BagWorth:N0}"+(f>=1 ? "   incl. bonus" : " on board"),15,Gold);
+                FloatText(114,bagY+49,285,26,$"{game.BagWorth:N0}"+(f>=1 ? "   incl. bonus" : f>=.9f ? $"   ·   {game.Capacity-game.Bag:N0} to bonus" : " on board"),15,Gold);
             }
             if(pace || tapTools) FloatText(W-290,useTouch ? 115:82,260,25,(pace ? "Row pace" : "")+
                 (pace && tapTools ? "    ·    " : "")+(tapTools ? (trim && pull ? "Mow + collect" : trim ? "Mowing" : pull ? "Collecting" : "Tap tools") : ""),15,Accent,TextAnchor.MiddleRight);
@@ -219,7 +237,7 @@ namespace Windwick
             if(game.Ready) return game.NearLight ? useTouch ? "Tap Light" : "E   Light the relay" : "";
             if(game.Transit>0) return "";
             if(game.NearPress && game.Cash>0 && game.Ranks<3) return useTouch ? "Shop   ·   Fit an upgrade" : "E   Open workshop";
-            if(game.Sold+game.Packed>=game.Goal && game.NeedsType) return game.Variety==1 ? "Map   ·   Harvest the teal patches" : "Map   ·   Harvest the gold patches";
+            if(game.Sold+game.Packed>=game.Goal && game.NeedsType) return "Map    ·    Choose Crop to follow the remaining quota";
             if(game.Sold+game.Packed>=game.Goal && game.Contacts<game.Pins.Length) return "Collect beneath the brass rings";
             if(game.Bag>0 && (game.Sold<game.Goal && game.Sold+game.Packed>=game.Goal || game.SpecialtySold<game.Quota && !game.NeedsType))
                 return game.Level(Module.Bee)>=2 ? useTouch ? "Send your load" : "Q   Send your load" : "Take the last load to the press";

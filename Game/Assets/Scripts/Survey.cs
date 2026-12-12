@@ -28,6 +28,12 @@ namespace Windwick
             yield return new WaitForSecondsRealtime(.65f);
             yield return Photo("Title");
             StartVoyage(); yield return Photo("Arrival");
+            CycleRate(); if(Application.targetFrameRate!=30) Debug.LogError("Low frame target");
+            CycleRate(); if(Application.targetFrameRate!=60) Debug.LogError("Medium frame target");
+            CycleRate(); if(Application.targetFrameRate!=120) Debug.LogError("High frame target");
+            showFrames=true;
+            yield return new WaitForSecondsRealtime(.83f);
+            yield return Photo("Frames"); showFrames=false;
             quiet=true;
             pitch=-6; yaw=78; surveyHour=17.8f; yield return Photo("Evening");
             surveyHour=21; yield return Photo("Night"); surveyHour=-1; yaw=0;
@@ -125,10 +131,14 @@ namespace Windwick
             game=new Voyage(); LoadPort();
             // Exercise the physical dial with actual harvested cargo.
             var tester=new Pilot();
-            bool halfChecked=false;
+            bool halfChecked=false, bonusChecked=false;
             for(int i=0;i<800 && game.Bag<game.Capacity;i++) {
                 game.Step(tester.Drive(game));
                 if(i%4==0) yield return null;
+                if(!bonusChecked && game.Bag*10>=game.Capacity*9 && game.Bag<game.Capacity) {
+                    bonusChecked=true;
+                    yield return Photo("Bonus");
+                }
                 if(!halfChecked && game.Bag>=game.Capacity/2) {
                     yaw=game.Heading; pitch=31;
                     yield return new WaitForSecondsRealtime(.55f);
@@ -142,7 +152,7 @@ namespace Windwick
             yield return Photo("GaugeFull");
             game.TrackKit(Voyage.Kit.Skirts); yield return Photo("KitBudget"); game.TrackKit(Voyage.Kit.Skirts);
             Debug.Log($"Full dial {game.Bag}/{game.Capacity} angle {needle.localEulerAngles.z}");
-            if(!halfChecked || game.Bag!=game.Capacity || !DialOK())
+            if(!halfChecked || !bonusChecked || game.Bag!=game.Capacity || !DialOK())
             { Debug.LogError("Catcher dial failed to track fill"); Application.Quit(4); yield break; }
             // Approach the feed rollers with a full load, then watch unloading.
             for(int i=0;i<450 && game.Bag>0;i++) {
@@ -176,6 +186,10 @@ namespace Windwick
                             boarded=true; Show(Page.Field); yaw=game.Course;
                             if(port==1) {
                                 yield return Photo("Embarked");
+                                showFrames=true; useTouch=true;
+                                yield return new WaitForSecondsRealtime(.8f);
+                                yield return Photo("TouchDockStats");
+                                useTouch=false; yield return Photo("HelmStats"); showFrames=false;
                                 ToggleAssist(); yield return Photo("Assist"); assist=null; noticeTime=0;
                                 Show(Page.Chart); yield return Photo("Ocean");
                                 filter=2; yield return Photo("FreightRoute"); Show(Page.Field);
@@ -215,7 +229,13 @@ namespace Windwick
                     }
                     yaw=game.Heading; pitch=29;
                     if(i==15 && port==0) yield return Photo("Harvest");
-                    if(i==27 && port==16) { Show(Page.Chart); lens=3; yield return Photo("Crop"); Show(Page.Field); }
+                    if(i==27 && port==16) {
+                        Show(Page.Chart); lens=3; yield return Photo("Crop");
+                        Follow(Search.Crop);
+                        if(focusBed<0 || game.Breed(focusBed)!=game.Variety) Debug.LogError("Wrong crop target");
+                        Show(Page.Field); yield return Photo("FollowCrop");
+                        focusBed=-1; search=Search.Beacon;
+                    }
                     if(i==27 && port==14) { Show(Page.Chart); yield return Photo("TallMap"); Show(Page.Field); }
                     if(i==27 && port==53) { Show(Page.Chart); yield return Photo("LastMap"); Show(Page.Field); }
                     if(i==18 && port==4) { yaw=game.Heading-39; pitch=7; yield return new WaitForSecondsRealtime(.74f); yield return Photo("Courier"); }

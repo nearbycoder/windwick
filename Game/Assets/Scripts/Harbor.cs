@@ -250,7 +250,7 @@ namespace Windwick
         {
             if(root.gameObject.activeSelf==world) root.gameObject.SetActive(!world);
             if(world) return;
-            meadow.Detail(view.transform.position);
+            meadow.Detail(view.transform.position,view.orthographic && view.orthographicSize>22);
             meadow.Flush(); bursts=0;
             Shader.SetGlobalVector("_Wind",new Vector4(game.Gust>0 ? 2.6f : 1,0,0,0));
             cart.gameObject.SetActive(!game.Afloat && game.Level(Module.Rover)>0);

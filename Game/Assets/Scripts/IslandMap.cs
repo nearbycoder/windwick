@@ -15,7 +15,7 @@ namespace Windwick
         void OpenMap()
         {
             if(worldMap) return;
-            lens=search==Search.Order ? 1 : search==Search.Loose ? 2 : 0;
+            lens=search==Search.Order ? 1 : search==Search.Loose ? 2 : search==Search.Crop ? 3 : 0;
             mapAngle=mapTargetAngle=-16;
             mapTargetZoom=mapZoom=1;
             mapTilt=61;
@@ -171,11 +171,16 @@ namespace Windwick
                 !game.Equipped ? $"{Voyage.Modules[game.Shortfall]} rank {game.Required((Module)game.Shortfall)} required" : "Equipment ready";
             Text(side+22,sy+224,225,29,objective,15,Soft,false);
             Box(side+21,sy+270,222,1,Hair);
+            // Match the key to the active terrain tint and keep the hollow
+            // brass marker distinct from the solid yellow clipping highlight.
+            Color tint=lens==1 ? Coral : lens==3 ? Accent : Gold;
+            string legend=lens==1 ? "Order plot" : lens==3 ? game.Variety==2 ? "Gold grass" : "Local seed" : "Loose cuttings";
             for(int i=0;i<3;i++)
             {
                 float y=sy+275+24*i;
-                Box(side+23,y+7,12,12,i==0?Red:i==1?Gold:White,8);
-                Text(side+46,y,195,28,i==0?"You":i==1?"Brass contact":"Loose cuttings",16,White,false);
+                Box(side+23,y+7,12,12,i==0 ? Red : i==1 ? Gold : tint,6);
+                if(i==1) Box(side+26,y+10,6,6,Ink,3);
+                Text(side+46,y,195,28,i==0 ? "You" : i==1 ? "Brass contact" : legend,16,White,false);
             }
             int found=game.Stubs(game.Port);
             if(Button(side+21,sy+349,222,34,found==3 ? "Open ticket album" : $"Track tickets    {found} / 3",false,true,15)) {
@@ -189,7 +194,7 @@ namespace Windwick
                 false,focusBed>=0 || game.Cut-game.Loose<game.Count,16)) { TrackPatch(); Show(Page.Field); }
             Box(side+21,sy+487,222,1,Hair);
             Text(side+22,sy+494,220,26,lens==1 ? $"Marked plot   ·   {game.OrderLeft:N0} needed" :
-                lens==2 ? $"Loose clippings   ·   {game.Loose:N0}" : lens==3 ? "Regional quota crop" : "Highlight on map",15,Soft);
+                lens==2 ? $"Loose clippings   ·   {game.Loose:N0}" : lens==3 ? $"{game.SpecialtyBag:N0} packed   ·   {Mathf.Max(0,game.Quota-game.SpecialtySold-game.SpecialtyBag):N0} to collect" : "Highlight on map",15,Soft);
             if(Button(side+20,sy+526,70,36,"Plot",lens==1,true,15)) lens=lens==1 ? 0 : 1;
             if(Button(side+96,sy+526,70,36,"Loose",lens==2,true,15)) lens=lens==2 ? 0 : 2;
             if(Button(side+172,sy+526,70,36,"Crop",lens==3,game.Variety>0,15)) lens=lens==3 ? 0 : 3;
@@ -197,6 +202,9 @@ namespace Windwick
                 if(Button(side+20,sy+575,222,36,"Track order",false,true,16)) { Follow(Search.Order); Show(Page.Field); }
             } else if(lens==2) {
                 if(Button(side+20,sy+575,222,36,"Find loose clippings",false,game.Loose>0,16)) { Follow(Search.Loose); Show(Page.Field); }
+            } else if(lens==3) {
+                if(Button(side+20,sy+575,222,36,game.NeedsType ? game.Variety==2 ? "Track gold grass" : "Track local seed" :
+                    game.SpecialtySold<game.Quota ? "Deliver crop" : "Quota met",false,game.NeedsType,16)) { Follow(Search.Crop); Show(Page.Field); }
             } else if(Button(side+20,sy+575,222,36,"Harbor orders",false,true,16)) Orders(game.Port);
             float bx=center-157;
             Box(bx,H-77,314,53,Alpha(Night,.86f),27);

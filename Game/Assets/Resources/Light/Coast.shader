@@ -20,7 +20,7 @@ Shader "Windwick/Coast" {
    struct Out {float4 pos:SV_POSITION; float3 world:TEXCOORD0; half3 n:TEXCOORD1; fixed3 rgb:COLOR; float3 local:TEXCOORD3; SHADOW_COORDS(2)};
    float4 _Color, _Paint;
    half _Tool, _Lawn;
-   float4 _Drive,_Mower;
+   float4 _Drive,_Mower,_Lens;
    float4 _Sun, _LightCycle;
    float4 _Haze;
    Out vert(Input v) {
@@ -96,8 +96,24 @@ Shader "Windwick/Coast" {
             half3 root=rgb*half3(.32,.55,.57);
             rgb=lerp(root,turf*(.97+groom*.34+freckle*.12),cut);
             if(_Overview>.5) {
-                if(cut>.5) rgb=cover.r>.75 ? half3(.12,.40,.31)+groom*.10 : half3(.97,.83,.41);
+                // A blend between uncut and pressed grass is not a pile.
+                // Read the nearest actual bed before drawing the chart key.
+                float2 cells=_MeadowSize.xy/.43;
+                float2 sampleUV=(floor(bed*cells)+.5)/cells;
+                float4 record=tex2Dlod(_Harvest,float4(saturate(sampleUV),0,0));
+                float code=record.b*255;
+                bool gold=code>220;
+                bool special=code>160 && !gold;
+                bool loose=record.r>.25 && record.r<.75;
+                bool available=record.r<.75;
+                bool plot=(gold ? 255 : special ? 192 : 129)-code>8;
+                bool match=(_Lens.x>.5 && plot && available) || (_Lens.y>.5 && loose) ||
+                    (_Lens.z>.5 && available && (_Lens.z>1.5 ? gold : special));
+                if(loose) rgb=half3(.99,.82,.34);
+                else if(cut>.5) rgb=half3(.12,.40,.31)+groom*.10;
                 else rgb=lerp(rgb,i.rgb,.65);
+                if(code>60 && dot(_Lens.xyz,float3(1,1,1))>.5)
+                    rgb=match ? (_Lens.x>.5 ? half3(1,.36,.14) : _Lens.y>.5 ? half3(1,.88,.22) : half3(.23,1,.96)) : rgb*.56;
             }
             rgb=lerp(bank,rgb,smoothstep(.02,.84,planted));
         }

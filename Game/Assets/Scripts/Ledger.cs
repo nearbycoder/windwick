@@ -5,7 +5,7 @@ namespace Windwick
 {
     public sealed partial class WindwickGame
     {
-        enum Search { Beacon, Order, Loose, Ticket }
+        enum Search { Beacon, Order, Loose, Ticket, Crop }
         Search search;
         int ledgerPort;
         bool dispatch;
@@ -23,10 +23,14 @@ namespace Windwick
         {
             placed=false; search=kind;
             focusBed=kind==Search.Ticket ? game.NextStub() : kind==Search.Order && game.OrderLeft==0 ? -1 :
-                game.FindPatch(kind==Search.Beacon,kind==Search.Order,kind==Search.Loose);
+                game.FindPatch(kind==Search.Beacon,kind==Search.Order,kind==Search.Loose,kind==Search.Crop);
             if(focusBed<0) {
                 search=Search.Beacon;
                 if(kind==Search.Ticket) return;
+                if(kind==Search.Crop) {
+                    Notify(game.SpecialtySold<game.Quota ? "Quota gathered    ·    Deliver the cuttings" : "Local crop quota complete");
+                    return;
+                }
                 if(kind==Search.Order && game.CanClaim(game.Port)) {
                     Notify("Order ready    ·    Claim payment in Orders"); return;
                 }

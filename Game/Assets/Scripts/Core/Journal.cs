@@ -8,10 +8,14 @@ namespace Windwick
     {
         // Offline integrity check for truncated saves and accidental edits.
         // Derive inventory, contacts and field progress from unique bed IDs.
+        // Reuse the backing store, including for the checksum. The returned
+        // string is independent of the scratch buffer and contains no slack.
+        [ThreadStatic] static MemoryStream scratch;
         public string Save()
         {
-            using(var stream=new MemoryStream())
-            using(var writer=new BinaryWriter(stream))
+            var stream=scratch??(scratch=new MemoryStream(16384));
+            stream.SetLength(0);
+            using(var writer=new BinaryWriter(stream,System.Text.Encoding.UTF8,true))
             using(var hash=SHA256.Create())
             {
                 writer.Write(0x57494E39); writer.Write(Season); writer.Write(Port);
@@ -37,6 +41,10 @@ namespace Windwick
                     if(island==null) continue;
                     writer.Write(island.Work); writer.Write(island.PostUp);
                     writer.Write(island.PostX); writer.Write(island.PostZ);
+                    // A record is immutable until docking discards it. Subsequent
+                    // autosaves copy the existing blocks without rescanning beds.
+                    if(island.Encoded!=null) { writer.Write(island.Encoded); continue; }
+                    int start=(int)stream.Position;
                     // Pack runs of eight or more identical bytes (e.g. open
                     // water or cut swaths). FF is reserved as the run marker.
                     for(int j=0;j<island.Data.Length;)
@@ -47,11 +55,22 @@ namespace Windwick
                         else writer.Write(island.Data,j,n);
                         j+=n;
                     }
+                    island.Encoded=WrittenBlock(stream,start);
                 }
                 WriteRun(writer);
-                writer.Write(hash.ComputeHash(stream.ToArray()));
-                return Convert.ToBase64String(stream.ToArray());
+                writer.Write(hash.ComputeHash(stream.GetBuffer(),0,(int)stream.Length));
+                return Convert.ToBase64String(stream.GetBuffer(),0,(int)stream.Length);
             }
+        }
+        static int Pairs(int value) {
+            int sums=(value&17)+((value>>2)&17);
+            return (sums&3)+(sums>>4);
+        }
+        static byte[] WrittenBlock(MemoryStream stream,int start)
+        {
+            var block=new byte[(int)stream.Position-start];
+            Buffer.BlockCopy(stream.GetBuffer(),start,block,0,block.Length);
+            return block;
         }
         public static Voyage Load(string data)
         {
@@ -67,10 +86,9 @@ namespace Windwick
                     for(int i=0;i<32;i++) if(bytes[bytes.Length-32+i]!=digest[i]) return null;
                     int version=r.ReadInt32();
                     if(version<0x57494E35 || version>0x57494E39) return null;
-                    var g=new Voyage {Season=r.ReadInt32()};
-                    int p=r.ReadInt32();
-                    if((uint)p>=Stages || (uint)g.Season>10000) return null;
-                    g.Land(p);
+                    int season=r.ReadInt32(), p=r.ReadInt32();
+                    if((uint)p>=Stages || (uint)season>10000) return null;
+                    var g=new Voyage(p,season);
                     g.Ticks=r.ReadInt64(); g.LifetimeSold=r.ReadInt32(); g.Turnovers=r.ReadInt32();
                     g.Cash=r.ReadInt32(); g.Lit=r.ReadBoolean();
                     for(int k=0;k<Tracks;k++) if((uint)(g.level[k]=r.ReadInt32())>20000) return null;
@@ -164,10 +182,15 @@ namespace Windwick
                             while(n-->0) v.Data[j++]=b;
                         }
                         int sold=0;
-                        for(int j=0;j<cells;j++) {
-                            int state=(v.Data[j/4]>>((j%4)*2))&3;
-                            if(state!=0 && !coast.Soil[j]) return null;
-                            if(state==3) { sold++; if(coast.Plot[j]) v.Order++; }
+                        for(int j=0;j<v.Data.Length;j++) {
+                            int states=v.Data[j];
+                            if(states==0) continue;
+                            // OR checks occupancy, AND selects only 11 (sold).
+                            int occupied=(states | (states>>1))&85;
+                            if((occupied & ~coast.SoilPairs[j])!=0) return null;
+                            int delivered=(states & (states>>1))&85;
+                            sold+=Pairs(delivered);
+                            v.Order+=Pairs(delivered & coast.PlotPairs[j]);
                         }
                         if(g.Powered(i) && sold<Route.Goal(i)) return null;
                         v.Sold=sold;

@@ -421,10 +421,108 @@ static class Check
         long bytes=GC.GetAllocatedBytesForCurrentThread()-before;
         Console.WriteLine($"Route allocations {bytes:N0} bytes, {legs:N0} legs, {metres:N3} m");
     }
+    static void Boundaries()
+    {
+        bool Sea(float x,float z,float pad) {
+            if(!(x>=-140 && x<=1370 && z>=-150 && z<=1000)) return false;
+            for(int p=0;p<Voyage.Stages;p++) {
+                var c=Coastline.At(p);
+                float dx=x-c.CX,dz=z-c.CZ;
+                if(Math.Abs(dx)>80 || Math.Abs(dz)>80) continue;
+                if(c.Edge(dx,dz)<4.65f+pad || Math.Abs(dx)<2.7f+pad && z>c.DockZ+1.65f-pad && dz<0) return false;
+            }
+            return true;
+        }
+        bool Foot(Coastline c,float x,float z) {
+            if(Math.Abs(x)<1.14f && z>=Coastline.Pier-3.12f && z<-6) return true;
+            float dz=z-c.Mid;
+            bool Near(float a,float b,float d) => (x-a)*(x-a)+(dz-b)*(dz-b)<d*d;
+            if(c.Edge(x,dz)>=-.46f || Near(c.TowerX,c.Mid+4.75f,2.74f) || Near(c.MillX,c.MillZ,2.22f)) return false;
+            foreach(var t in c.Trees) if(Near(t.x,t.z,.44f)) return false;
+            return true;
+        }
+        var rng=new Random(722);
+        for(int p=0;p<Voyage.Stages;p++) {
+            var c=Coastline.At(p);
+            for(int j=0;j<5000;j++) {
+                float x=(float)(rng.NextDouble()*130-65), z=(float)(rng.NextDouble()*130-65);
+                if(j%3==0) {
+                    double angle=j*.127;
+                    float r=c.Radius(angle)+(j%11)-2;
+                    x=r*(float)Math.Cos(angle); z=r*(float)Math.Sin(angle);
+                }
+                if(j%5==0) { x=(j%31-15)*.274f; z=Coastline.Berth-c.Mid+(j%19-9)*.39f; }
+                Assert(c.Walkable(x,z+c.Mid)==Foot(c,x,z+c.Mid),"Changed foot collision");
+                x+=c.CX; z+=c.CZ;
+                Assert(Voyage.Navigable(x,z,j%8)==Sea(x,z,j%8),"Changed harbor collision");
+            }
+        }
+        Console.WriteLine("270,000 sea and 270,000 foot collisions match exhaustive checks.");
+    }
+    // The regular policies always visit ports in chart order. Vary the order
+    // within each district, force different last relays and exercise saves
+    // while the pilot is underway. Only the pilot's inputs can advance play.
+    static void Tour(int seed)
+    {
+        var rng=new Random(5100+seed);
+        var g=new Voyage();
+        var pilot=new Pilot();
+        int[] ports=new int[Route.Stops];
+        for(int i=0;i<ports.Length;i++) {
+            int first=i/Route.Legs*Route.Legs;
+            int j=i==0 ? 0 : rng.Next(Math.Max(1,first),i+1);
+            ports[i]=ports[j]; ports[j]=i;
+        }
+        int last=ports.Length-1, finish=last-seed%Route.Legs;
+        for(int i=last-Route.Legs+1;i<=last;i++)
+            if(ports[i]==finish) { ports[i]=ports[last]; ports[last]=finish; break; }
+        for(int i=0;i<ports.Length;i++) {
+            if(i>0) Cross(ref g,ports[i],i%Route.Legs==1);
+            Assert(!g.Lit && !g.Won && g.Lights==i,"Unexpected lit island on tour");
+            bool walk=rng.Next(5)==0;
+            pilot.FinishField=(i+seed)%Route.Legs==0;
+            for(int t=0;t<150000 && !g.Lit;t++) {
+                pilot.Equip(g);
+                var input=pilot.Drive(g);
+                if(walk) input.Run=false;
+                g.Step(input);
+                if(t==300 && pilot.FinishField)
+                    g=Voyage.Load(g.Save())??throw new Exception("Tour field reload");
+            }
+            Assert(g.Lit && g.Lights==i+1 && g.Won==(i==last),$"Tour {seed+1} stalled at {g.Title}");
+            Assert(!pilot.FinishField || g.Sold==g.Count,"Incomplete tour sweep");
+            Audit(g);
+        }
+        Console.WriteLine($"Tour {seed+1,2}: {g.Lights} lights, {g.Sweeps} sweeps, {g.Title}, {g.Time:F1}s");
+    }
+
     static void Main(string[] args)
     {
+        if(Array.IndexOf(args,"--tours")>=0) {
+            for(int i=0;i<20;i++) Tour(i);
+            return;
+        }
+        if(Array.IndexOf(args,"--performance")>=0) { Performance.Run("Local/Performance.save"); return; }
         if(Array.IndexOf(args,"--routes")>=0) { RouteAllocation(); return; }
         if(Array.IndexOf(args,"--sail")>=0) { SailEveryRoute(); return; }
+        foreach(int cap in new[]{90,180,1050,2205,6120,156000}) {
+            Assert(Voyage.GaugeStep(0,cap)==0 && Voyage.GaugeStep(cap,cap)==50,"Gauge limits");
+            int prev=0;
+            for(int n=1;n<cap;n++) {
+                int next=Voyage.GaugeStep(n,cap);
+                Assert(next>=prev && next>0 && next<50,"False full or empty gauge");
+                prev=next;
+            }
+        }
+        var meter=new FrameMeter();
+        for(int i=0;i<40;i++) meter.Record(.02);
+        Assert(meter.Label.StartsWith("50 fps"),"Frame average");
+        meter.Reset();
+        for(int i=0;i<25;i++) meter.Record(.02);
+        meter.Record(.25);
+        Assert(meter.Label.StartsWith("35 fps") && meter.Label.Contains("250"),"Uncapped frame peak");
+        Voyage.CheckAntenna();
+        Boundaries();
         TurnCheck();
         Orders();
         Refinements();
@@ -454,6 +552,10 @@ static class Check
             {
                 float start=g.Time;
                 int trips=g.Turnovers;
+                if(g.Variety>0) {
+                    int target=g.FindPatch(false,cropOnly:true);
+                    Assert(target>=0 && g.Breed(target)==g.Variety && g.State(target)==Bed.Growing,"Quota tracking");
+                }
                 for(int t=0;t<200000 && !g.Lit;t++)
                 {
                     if(run==4 || run==5) {
@@ -526,6 +628,7 @@ static class Check
                     int paint=Array.IndexOf(Voyage.SweepGoals,g.Sweeps);
                     if(paint>0) Assert(g.Paint(paint),"Paint not available");
                 }
+                Assert(g.FindPatch(false,cropOnly:true)==-1,"Stale crop goal");
                 Assert(g.Lit && g.Won==(stage==Route.Stops-1),"Stuck at "+g.X+" "+g.Z);
                 if(run>=4) {
                     Assert(g.Shipments==stage && g.TakeCase() && !g.TakeCase(),"One shipment per island");
@@ -621,5 +724,42 @@ static class Check
             Console.WriteLine($"ROUTE {run}: {g.Time:F1}s, {TimeSpan.FromSeconds(g.Time)}, {g.Ranks} ranks, {g.Bagger} add-ons");
         }
         Console.WriteLine("Passed.");
+    }
+}
+
+// Test-only fixture. Compare the actual collection pass with a circle at nine
+// positions within one bed. Seed one row at a time to stay below bag capacity.
+namespace Windwick
+{
+    public sealed partial class Voyage
+    {
+        internal static void CheckAntenna()
+        {
+            const float reach=9.52f;
+            int tested=0;
+            foreach(float dx in new[]{-.49f,0f,.49f})
+            foreach(float dz in new[]{-.49f,0f,.49f})
+            for(int row=-24;row<=24;row++) {
+                var g=new Voyage(53,0);
+                int mid=g.Depth/2*g.Width+g.Width/2;
+                float x=g.BedX(mid)+dx*Pitch, z=g.BedZ(mid)+dz*Pitch;
+                int first=mid+row*g.Width-24;
+                for(int i=first;i<first+49;i++) {
+                    if(!g.Planted(i)) continue;
+                    g.field[i]=Bed.Loose;
+                    g.Loose++;
+                }
+                g.Sweep(x,z,reach,true,g.Capacity,Handler.Courier);
+                for(int i=first;i<first+49;i++) {
+                    if(!g.Planted(i)) continue;
+                    float a=g.BedX(i)-x,b=g.BedZ(i)-z;
+                    var expected=a*a+b*b<=reach*reach ? Bed.Packed : Bed.Loose;
+                    if(g.field[i]!=expected) throw new Exception("Antenna missed its advertised radius");
+                    tested++;
+                }
+            }
+            if(tested<15000) throw new Exception("Missing antenna fixture beds");
+            Console.WriteLine($"Antenna reach checked at {tested} bed positions");
+        }
     }
 }

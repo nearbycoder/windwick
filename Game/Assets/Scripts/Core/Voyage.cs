@@ -67,6 +67,9 @@ namespace Windwick
         public int Sold {get; private set;}
         public int Packed {get; private set;}
         public int Bag => Packed-manifest;
+        // Only a full bag qualifies for the full-load color and bonus.
+        public static int GaugeStep(int count,int capacity) =>
+            count<=0 ? 0 : count>=capacity ? 50 : Math.Max(1,Math.Min(49,(int)((50L*count+capacity/2)/capacity)));
         public int PackedValue {get; private set;}
         public int BagWorth => bagTokens+(Bag==Capacity ? bagTokens/5 : 0);
         public int FlightWorth {
@@ -117,6 +120,7 @@ namespace Windwick
         public int Value(int i) => (1 + Region + Math.Min(2,Port)) * (breed[i]==2 ? 4 : breed[i]==1 ? 2 : 1);
         public float Distance(float x,float z) => (float)Math.Sqrt((x-X)*(x-X)+(z-Z)*(z-Z));
         public Voyage() { Land(0); }
+        Voyage(int port,int season) { Season=season; Land(port); }
         void Land(int port)
         {
             Port = port;
@@ -164,12 +168,13 @@ namespace Windwick
         }
         // Only called on a request or after the selected patch is gathered.
         // The scan always returns a real, currently harvestable bed.
-        public int FindPatch(bool objective, bool order=false, bool looseOnly=false)
+        public int FindPatch(bool objective, bool order=false, bool looseOnly=false, bool cropOnly=false)
         {
+            if(cropOnly && !NeedsType) return -1;
             int best=-1;
             float score=float.MaxValue;
-            bool pins=objective && Contacts<Pins.Length;
-            bool special=objective && !pins && NeedsType;
+            bool pins=objective && !cropOnly && Contacts<Pins.Length;
+            bool special=cropOnly || objective && !pins && NeedsType;
             void Consider(int i)
             {
                 if(order && !Coast.Plot[i] || looseOnly && field[i]!=Bed.Loose) return;
@@ -330,29 +335,50 @@ namespace Windwick
         }
         // Keep a center-first contact order when the drive runs short of power.
         // The working edge is a rectangle in deck space, regardless of camera tilt.
-        static readonly int[] ordered=Offsets();
-        static int[] Offsets()
+        // The antenna can extend Bumble's radius to 9.52 m. Keep the
+        // original tie order at short range and include the entire outer ring.
+        readonly struct Offset
         {
-            var cells=new int[35*35];
-            for(int i=0;i<cells.Length;i++) cells[i]=i;
-            int D(int i) {int x=i%35-17,z=i/35-17; return x*x+z*z;}
-            Array.Sort(cells,(a,b)=>D(a).CompareTo(D(b)));
-            return cells;
+            public readonly int X,Z,Squared;
+            public Offset(int x,int z) { X=x; Z=z; Squared=x*x+z*z; }
+        }
+        static readonly Offset[] ordered=Offsets();
+        static Offset[] Offsets()
+        {
+            var near=new Offset[35*35];
+            for(int i=0;i<near.Length;i++) near[i]=new Offset(i%35-17,i/35-17);
+            Array.Sort(near,(a,b)=>a.Squared.CompareTo(b.Squared));
+            int reach=(int)Math.Ceiling(9.52f/Pitch)+1;
+            var outer=new System.Collections.Generic.List<Offset>();
+            for(int z=-reach;z<=reach;z++)
+            for(int x=-reach;x<=reach;x++)
+                if(Math.Abs(x)>17 || Math.Abs(z)>17) outer.Add(new Offset(x,z));
+            outer.Sort((a,b)=>a.Squared.CompareTo(b.Squared));
+            var result=new Offset[near.Length+outer.Count];
+            int l=0,r=0;
+            for(int i=0;i<result.Length;i++)
+                result[i]=r==outer.Count || l<near.Length && near[l].Squared<=outer[r].Squared ? near[l++] : outer[r++];
+            return result;
         }
         int Sweep(float x,float z,float radius,bool pull,int limit,Handler handler,float dx=0,float dz=0)
         {
-            int mx=(int)Math.Floor((x+Half)/Pitch), mz=(int)Math.Floor(z/Pitch);
+            if(pull && (Loose==0 || Bag==Capacity)) return 0;
+            int w=Width,h=Depth;
+            float half=w*Pitch*.5f;
+            int mx=(int)Math.Floor((x+half)/Pitch), mz=(int)Math.Floor(z/Pitch);
             float range=radius/Pitch+1.55f;
+            float maxSquared=range*range;
             int hits=0;
-            foreach(int id in ordered)
+            var soil=Coast.Soil;
+            var target=pull ? Bed.Loose : Bed.Growing;
+            foreach(var delta in ordered)
             {
-                int ox=id%35-17, oz=id/35-17;
-                if(ox*ox+oz*oz>range*range) break;
-                int col=mx+ox,row=mz+oz;
-                if((uint)row>=Depth || (uint)col>=Width) continue;
-                int i=row*Width+col;
-                if(!Planted(i) || field[i]!=(pull ? Bed.Loose : Bed.Growing)) continue;
-                float a=BedX(i)-x, b=BedZ(i)-z;
+                if(delta.Squared>maxSquared) break;
+                int col=mx+delta.X,row=mz+delta.Z;
+                if((uint)row>=h || (uint)col>=w) continue;
+                int i=row*w+col;
+                if(field[i]!=target || !soil[i]) continue;
+                float a=(col+.5f)*Pitch-half-x,b=(row+.5f)*Pitch-z;
                 if(handler==Handler.Mower && !pull)
                 {
                     if(Math.Abs(a*dz-b*dx)>radius || Math.Abs(a*dx+b*dz)>DeckDepth) continue;

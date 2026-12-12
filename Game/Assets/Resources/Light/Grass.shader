@@ -16,7 +16,7 @@ Shader "Windwick/Grass" {
    float4 _Lens,_LightCycle;
    #include "AutoLight.cginc"
    sampler2D _Beds;
-   float4 _MeadowSize;
+   float4 _MeadowSize,_Offshore;
    half4 _Tip0,_Tip1,_Tip2,_Root0,_Root1,_Root2;
    float4 _Haze, _Wind, _Drive, _Mower, _Sun;
    struct Input {float4 vertex:POSITION; half4 color:COLOR; float2 uv:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID};
@@ -28,6 +28,7 @@ Shader "Windwick/Grass" {
     float3 origin=mul(unity_ObjectToWorld,float4(0,0,0,1)).xyz;
     float2 center=origin.xz+v.uv;
     float2 uv=center/_MeadowSize.xy+float2(.5,0);
+    if(_Offshore.z>0) uv=(center-_Offshore.xy)*_Offshore.z;
     float4 bed=tex2Dlod(_Beds,float4(uv,0,0));
     float state=bed.r;
     bool pile=v.color.a<.25;

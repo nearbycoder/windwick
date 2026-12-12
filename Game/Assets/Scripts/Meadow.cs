@@ -26,15 +26,21 @@ namespace Windwick
                 }
                 V=pts.ToArray(); C=colors.ToArray(); }
         }
+        static class Templates
+        {
+            public static readonly Template[] Grass={new Template("grass0"),new Template("grass1"),new Template("grass2"),new Template("grass3")};
+            public static readonly Template Piles=new Template("piles"), Flowers=new Template("sprig");
+        }
         readonly Texture2D mask;
         readonly Material surface;
         readonly Color32[] status;
         readonly List<int> falling=new List<int>(128);
         const int Span=16, Variants=4;
-        static readonly Mesh[,] tiles=new Mesh[2,Variants];
-        struct Patch { public MeshFilter Filter; public Vector3 Center; public int Variant; public bool Close; }
+        static readonly Mesh[,] tiles=new Mesh[3,Variants];
+        struct Patch { public MeshFilter Filter; public Vector3 Center; public int Variant, Level; }
         readonly List<Patch> patches=new List<Patch>();
         readonly bool eco;
+        bool overview;
         Vector3 lastEye=new Vector3(0,999,0);
         public static int SharedVertices {
             get {
@@ -87,7 +93,7 @@ namespace Windwick
                 surface.SetColor(roots[n],Roots[g.Region,n]);
             }
             surface.enableInstancing=SystemInfo.supportsInstancing;
-            // Each island reuses the same eight meshes. The per-island texture
+            // Each island reuses the same set of meshes. The per-island texture
             // supplies the crop, height variation and cutting state for each bed.
             for(int z=0;z<g.Depth;z+=Span)
             for(int x=0;x<g.Width;x+=Span)
@@ -105,29 +111,32 @@ namespace Windwick
             }
             Detail(new Vector3(g.X,0,g.Z));
         }
-        public void Detail(Vector3 eye)
+        public void Detail(Vector3 eye,bool wide=false)
         {
-            if(eco || (eye-lastEye).sqrMagnitude<1) return;
+            if(overview==wide && (eco || wide || (eye-lastEye).sqrMagnitude<1)) return;
+            overview=wide;
             lastEye=eye;
             for(int i=0;i<patches.Count;i++)
             {
                 var patch=patches[i];
-                bool close=(eye-patch.Center).sqrMagnitude<(patch.Close ? 30*30 : 27*27);
-                if(close==patch.Close) continue;
-                patch.Close=close;
-                patch.Filter.sharedMesh=Tile(close ? 1:0,patch.Variant);
+                bool close=!eco && (eye-patch.Center).sqrMagnitude<(patch.Level==1 ? 30*30 : 27*27);
+                int level=wide ? 2 : close ? 1 : 0;
+                if(level==patch.Level) continue;
+                patch.Level=level;
+                patch.Filter.sharedMesh=Tile(level,patch.Variant);
                 patches[i]=patch;
             }
         }
         static Mesh Tile(int detail,int variant)
         {
             if(tiles[detail,variant]) return tiles[detail,variant];
-            bool light=detail==0;
-            var grass=new[] {new Template("grass0"),new Template("grass1"),new Template("grass2"),new Template("grass3")};
-            var piles=new Template("piles"); var flowers=new Template("sprig");
+            bool light=detail!=1,chart=detail==2;
+            var grass=Templates.Grass;
+            var piles=Templates.Piles; var flowers=Templates.Flowers;
             var rng=new System.Random(182+variant*57);
-            var verts=new List<Vector3>(51000); var uvs=new List<Vector2>(51000);
-            var colors=new List<Color32>(51000); var indices=new List<int>(110000);
+            int capacity=chart ? 9100 : light ? 24400 : 51000;
+            var verts=new List<Vector3>(capacity); var uvs=new List<Vector2>(capacity);
+            var colors=new List<Color32>(capacity); var indices=new List<int>(capacity*3);
             for(int z=0;z<Span;z++)
             for(int x=0;x<Span;x++)
             {
@@ -139,14 +148,16 @@ namespace Windwick
                 int kind=rng.Next(3);
                 for(int part=0;part<3;part++)
                 {
-                    if(part==2 && rng.Next(13)!=0) continue;
+                    if(part==2 && (rng.Next(13)!=0 || chart)) continue;
                     Template t=part==0 ? grass[light ? 3 : kind] : part==1 ? piles : flowers;
                     int offset=verts.Count;
                     Quaternion turn=part==1 ? Quaternion.Euler(0,(float)rng.NextDouble()*360,0) : rot;
                     float size=part==1 ? .88f+.3f*(float)rng.NextDouble() : 1;
                     Vector3 scatter=part==1 ? new Vector3(.18f*((float)rng.NextDouble()-.5f),0,.18f*((float)rng.NextDouble()-.5f)) : Vector3.zero;
                     // Piles contain nine strips of seven vertices, in face order.
-                    int vCount=part==1 && light ? 28 : t.V.Length;
+                    // The overhead view only needs one three-blade tuft
+                    // and two clipping strips per cell. Retain every cell.
+                    int vCount=chart ? (part==0 ? 21 : 14) : part==1 && light ? 28 : t.V.Length;
                     for(int k=0;k<vCount;k++)
                     {
                         Vector3 v=turn*t.V[k];
@@ -154,6 +165,7 @@ namespace Windwick
                         if(part==0) { v.y*=h; color.r=(byte)(color.r*sat); }
                         else if(part==2) { v*=.97f; v.y*=h; }
                         else v=v*size+scatter;
+                        if(chart) { v.x*=1.22f; v.z*=1.22f; }
                         color.a=(byte)(part==1 ? 0 : part==2 ? 128 : 255);
                         verts.Add(center+v); uvs.Add(uv); colors.Add(color);
                     }
@@ -167,33 +179,85 @@ namespace Windwick
             mesh.UploadMeshData(true);
             return tiles[detail,variant]=mesh;
         }
-        // A single lightweight batch for the nearest approaching harbor.
-        // Look up the archived cuts without bringing another island online.
-        public static Mesh Offshore(Voyage game,int port)
+        // One shared chunk with a half-resolution mask for the coast in
+        // front of the boat. The mask follows saved cuttings on each visit.
+        public sealed class Approach
         {
-            var c=Coastline.At(port);
-            int w=Route.Width(port);
-            var t=new Template("grass3");
-            var v=new List<Vector3>();
-            var rgb=new List<Color32>();
-            var tr=new List<int>();
-            for(int i=0;i<c.Soil.Length;i++)
+            const int Side=128, Block=32;
+            readonly Transform root;
+            readonly Texture2D beds;
+            readonly Color32[] crop=new Color32[Side*Side];
+            readonly Material surface;
+            readonly Transform[] blocks=new Transform[(Side/Block)*(Side/Block)];
+            public Approach()
             {
-                if(i%w%2!=0 || i/w%2!=0 || !c.Soil[i] || !game.Standing(port,i)) continue;
-                float x=(i%w+.5f)*Voyage.Pitch-c.Half,z=(i/w+.5f)*Voyage.Pitch;
-                int type=Voyage.Crop(port,game.Season,x,z);
-                int start=v.Count;
-                float h=1+.21f*Mathf.Sin(i*.812f);
-                foreach(var p in t.V)
-                {
-                    v.Add(new Vector3(x+2*p.x,h*p.y,z+2*p.z-c.Mid));
-                    rgb.Add(Color.Lerp(Roots[port/6,type],Tops[port/6,type],p.y+.25f));
-                }
-                foreach(int j in t.T) tr.Add(start+j);
+                surface=Surface("Grass");
+                surface.enableInstancing=SystemInfo.supportsInstancing;
+                beds=new Texture2D(Side,Side,TextureFormat.RGBA32,false,true) {
+                    filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp
+                };
+                surface.SetTexture("_Beds",beds);
+                root=new GameObject("Outer meadow").transform;
+                var mesh=OuterTile();
+                for(int j=0;j<blocks.Length;j++)
+                    blocks[j]=Place(root,"Distant crop",Vector3.zero,1,0,surface,false,mesh);
+                Hide();
             }
-            var mesh=new Mesh { name="Distant grass",indexFormat=UnityEngine.Rendering.IndexFormat.UInt32 };
-            mesh.SetVertices(v); mesh.SetColors(rgb); mesh.SetTriangles(tr,0);
-            mesh.RecalculateNormals(); mesh.UploadMeshData(true); return mesh;
+            public void Hide() => root.gameObject.SetActive(false);
+            public void Show(Voyage g,int p,Transform parent)
+            {
+                root.SetParent(parent,false);
+                var coast=Coastline.At(p);
+                int w=Route.Width(p),d=Route.Depth(p);
+                System.Array.Clear(crop,0,crop.Length);
+                int active=0;
+                for(int y=0;y<d;y+=2)
+                for(int x=0;x<w;x+=2) {
+                    int id=y*w+x;
+                    if(!coast.Soil[id] || !g.Standing(p,id)) continue;
+                    int type=Voyage.Crop(p,g.Season,(x+.5f)*Voyage.Pitch-coast.Half,(y+.5f)*Voyage.Pitch);
+                    crop[(y/2)*Side+x/2]=new Color32(0,0,(byte)(129+63*type),128);
+                    active|=1<<((y/2/Block)*(Side/Block)+x/2/Block);
+                }
+                for(int j=0;j<3;j++) {
+                    surface.SetColor(tops[j],Tops[p/6,j]);
+                    surface.SetColor(roots[j],Roots[p/6,j]);
+                }
+                beds.SetPixelData(crop,0); beds.Apply(false,false);
+                root.localPosition=new Vector3(-coast.Half-.5f*Voyage.Pitch,0,-coast.Mid-.5f*Voyage.Pitch);
+                var start=root.position;
+                surface.SetVector("_Offshore",new Vector4(start.x,start.z,1/(Side*Voyage.Pitch*2),0));
+                for(int j=0;j<blocks.Length;j++) {
+                    blocks[j].localPosition=new Vector3(j%(Side/Block),0,j/(Side/Block))*(Block*Voyage.Pitch*2);
+                    blocks[j].gameObject.SetActive((active&(1<<j))!=0);
+                }
+                root.gameObject.SetActive(true);
+            }
+            static Mesh OuterTile()
+            {
+                var t=Templates.Grass[3];
+                int cells=Block*Block;
+                var v=new Vector3[cells*t.V.Length];
+                var uv=new Vector2[v.Length];
+                var rgb=new Color32[v.Length];
+                var tr=new int[cells*t.T.Length];
+                for(int i=0;i<cells;i++) {
+                    float x=(2*(i%Block)+1)*Voyage.Pitch,z=(2*(i/Block)+1)*Voyage.Pitch;
+                    float h=1+.21f*Mathf.Sin(i*.812f);
+                    int start=i*t.V.Length;
+                    for(int n=0;n<t.V.Length;n++) {
+                        var point=t.V[n];
+                        v[start+n]=new Vector3(x+2*point.x,h*point.y,z+2*point.z);
+                        uv[start+n]=new Vector2(x,z); rgb[start+n]=t.C[n];
+                    }
+                    for(int n=0;n<t.T.Length;n++) tr[i*t.T.Length+n]=start+t.T[n];
+                }
+                var mesh=new Mesh{name="Approach crop"};
+                if(v.Length>65535) mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
+                mesh.vertices=v; mesh.colors32=rgb; mesh.uv=uv; mesh.triangles=tr;
+                mesh.UploadMeshData(true);
+                return mesh;
+            }
         }
         public void Mark(int i,Bed bed,bool animate=true)
         {
@@ -215,7 +279,7 @@ namespace Windwick
                 dirty=true;
             }
             if(!dirty) return;
-            mask.SetPixels32(status); mask.Apply(false,false); dirty=false;
+            mask.SetPixelData(status,0); mask.Apply(false,false); dirty=false;
         }
         public void Release()
         {
