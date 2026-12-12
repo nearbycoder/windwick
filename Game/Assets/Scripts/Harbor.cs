@@ -9,6 +9,25 @@ namespace Windwick
         readonly Transform[] pins, birds=new Transform[6], butterflies=new Transform[10];
         readonly Meadow meadow;
         readonly Light sun;
+        readonly Color haze,zenith;
+        readonly Color amber=RGB("ffbd86"),dusk=RGB("7286ae"),indigo=RGB("152951");
+        float lastHour=-1;
+        public static float Hour(float seconds) => Mathf.Repeat(10.5f+seconds/50,24);
+        public void SetSky(float hour) {
+            if(Mathf.Abs(hour-lastHour)<.004f) return;
+            lastHour=hour;
+            float angle=(hour-12)*Mathf.PI/12;
+            float altitude=Mathf.Cos(angle);
+            float twilight=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.72f,.06f,altitude));
+            float warm=1-Mathf.SmoothStep(0,1,Mathf.Abs(altitude)*2.26f);
+            var direction=new Vector3(Mathf.Sin(angle),Mathf.Max(.18f,altitude)+twilight*.42f,-.44f+twilight*.18f).normalized;
+            sun.transform.rotation=Quaternion.LookRotation(-direction);
+            sun.shadowStrength=.82f-.45f*twilight;
+            Shader.SetGlobalVector("_Sun",direction);
+            Shader.SetGlobalVector("_LightCycle",new Vector4(twilight,warm,0,0));
+            Shader.SetGlobalColor("_Haze",Color.Lerp(Color.Lerp(haze,amber,warm*.86f),dusk,twilight));
+            Shader.SetGlobalColor("_Zenith",Color.Lerp(zenith,indigo,twilight+.34f*warm));
+        }
         readonly Voyage game;
         readonly System.Random rng;
         readonly Debris[] bits;
@@ -16,7 +35,8 @@ namespace Windwick
         readonly Transform[] wheels=new Transform[4], fans=new Transform[4];
         Vector3 flightStart;
         float tripTime,beamTime;
-        readonly Transform brush,upperRoll,lowerRoll,brick;
+        readonly Transform brush,upperRoll,lowerRoll,brick,feedA,feedB,shipment;
+        float portableTime;
         float compress,runBrush;
         const int Transfer=3,ToPost=4;
         struct Debris
@@ -49,16 +69,14 @@ namespace Windwick
             pins=new Transform[g.Pins.Length];
 
             string shrub=new[]{"bush","fern","azalea","lavender","driftwood","ice","agave","basalt","rose"}[p];
-            Vector3 sunDir=new Vector3(-.58f,p==2 ? .52f : .87f,-.38f).normalized;
             sun=new GameObject("Afternoon").AddComponent<Light>();
             sun.type=LightType.Directional;
-            sun.transform.rotation=Quaternion.LookRotation(-sunDir);
             sun.shadows=light ? LightShadows.None : LightShadows.Soft;
             sun.shadowBias=.15f; sun.shadowNormalBias=.38f; sun.shadowStrength=.83f;
             RenderSettings.sun=sun; RenderSettings.skybox=Sky;
-            Shader.SetGlobalVector("_Sun",sunDir);
-            Shader.SetGlobalColor("_Haze",RGB(new[]{"c5edf3","aff3e5","fee0dc","adadf4","e7cdb9","dceefc","ffe2bb","fdaf85","ffd8a0"}[p]));
-            Shader.SetGlobalColor("_Zenith",RGB(new[]{"258bd7","1686c6","576fbc","272069","6291b3","5091de","4e92c6","78385d","3968ae"}[p]));
+            haze=RGB(new[]{"c5edf3","aff3e5","fee0dc","adadf4","e7cdb9","dceefc","ffe2bb","fdaf85","ffd8a0"}[p]);
+            zenith=RGB(new[]{"258bd7","1686c6","576fbc","272069","6291b3","5091de","4e92c6","78385d","3968ae"}[p]);
+            SetSky(Hour(g.Time));
             float w=g.Half, l=g.Length;
             var land=Place(root,"Coast",new Vector3(0,0,l*.5f),1,0,Lawn,false,Archipelago.Shore(g.Port));
             var house=Archipelago.Landmarks(land,g.Port,out var mill,true);
@@ -69,7 +87,11 @@ namespace Windwick
             for(int j=0;j<4;j++) wheels[j]=Place(cart,j%2==0?"cartL":"cartR",
                 new Vector3(j%2==0?-.449f:.449f,.1945f,j<2?-.320f:.255f));
             brush=Place(cart,"cartBrush",new Vector3(0,.167f,.554f));
-            post=Add("post",0,0,0,1.26f);
+            post=Add("fieldBaler",0,0);
+            feedA=Place(post,"fieldDrum",new Vector3(0,.407f,-.262f));
+            feedB=Place(post,"fieldDrum",new Vector3(0,.624f,-.262f));
+            Add("jobBoard",Voyage.BoardX,Voyage.BoardZ,123);
+            shipment=Add("consignment",Voyage.BoardX+.91f,Voyage.BoardZ+1.15f,105);
             press=Place(root,"press",new Vector3(Voyage.PressX,.038f,Voyage.PressZ),1,-122,Enamel);
             Add("yardPad",Voyage.PressX,Voyage.PressZ,58);
             Add("baleRack",-6.4f,-3.94f,58);
@@ -161,6 +183,7 @@ namespace Windwick
         {
             bool portable=!flight && !game.NearPress && game.PostUp && game.Distance(game.PostX,game.PostZ)<1.65f;
             if(!portable) compress=1.4f;
+            else portableTime=.98f;
             if(!flight && !game.NearPress && !portable) return;
             Vector3 start=flight ? bee.position-Vector3.up*.3f :
                 new Vector3(game.X,.47f,game.Z)+Quaternion.Euler(0,game.Heading,0)*Vector3.forward*.74f;
@@ -246,7 +269,18 @@ namespace Windwick
             var follow=new Vector3(game.X-game.RoverX,0,game.Z-game.RoverZ);
             if(follow.sqrMagnitude>.01f) cart.rotation=Quaternion.LookRotation(follow);
             post.gameObject.SetActive(game.PostUp);
-            post.position=new Vector3(game.PostX,0,game.PostZ);
+            shipment.gameObject.SetActive(game.Paid(game.Port));
+            if(game.PostUp) {
+                var point=new Vector3(game.PostX,0,game.PostZ);
+                if(post.position!=point) {
+                    post.position=point;
+                    var away=point-new Vector3(game.X,0,game.Z);
+                    if(away.sqrMagnitude>.1f) post.rotation=Quaternion.LookRotation(away);
+                }
+                portableTime=Mathf.Max(0,portableTime-dt);
+                float feed=720*dt*Mathf.Clamp01(portableTime*3);
+                feedA.Rotate(-feed,0,0); feedB.Rotate(feed,0,0);
+            }
             if(sails) sails.localRotation=Quaternion.Euler(0,0,-t*19);
             lamp.gameObject.SetActive(game.Ready);
             beacon.gameObject.SetActive(game.Lit);

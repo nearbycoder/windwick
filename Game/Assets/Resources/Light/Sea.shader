@@ -9,7 +9,7 @@ Shader "Windwick/Sea" {
    #include "UnityCG.cginc"
    float _Overview, _Atlas;
    sampler2D _Fields;
-   float4 _Haze, _Sun, _Zenith;
+   float4 _Haze, _Sun, _Zenith, _LightCycle;
    struct Out {float4 pos:SV_POSITION; float3 world:TEXCOORD0;};
    Out vert(float4 v:POSITION) {
     Out o; o.pos=UnityObjectToClipPos(v); o.world=mul(unity_ObjectToWorld,v).xyz; return o;
@@ -44,6 +44,8 @@ Shader "Windwick/Sea" {
     float sun=saturate(dot(bounce,_Sun.xyz));
     float foam=smoothstep(.84,.984,chop.b*.55+swell.g*.45)*(.34+ripple.a);
     rgb+=float3(1,.958,.88)*(.18*pow(sun,32)+2.2*pow(sun,490)+foam*(1-smoothstep(12,50,dist)));
+    rgb*=lerp(float3(1,1,1),float3(.58,.65,.82),_LightCycle.x*(1-_Overview));
+    rgb+=float3(.18,.046,.006)*_LightCycle.y*pow(sun,11);
     return half4(lerp(rgb,_Haze.rgb,smoothstep(47,201,dist)),1);
    }
    ENDCG

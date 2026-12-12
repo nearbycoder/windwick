@@ -21,7 +21,7 @@ Shader "Windwick/Coast" {
    float4 _Color, _Paint;
    half _Tool, _Lawn;
    float4 _Drive,_Mower;
-   float4 _Sun;
+   float4 _Sun, _LightCycle;
    float4 _Haze;
    Out vert(Input v) {
     UNITY_SETUP_INSTANCE_ID(v);
@@ -114,6 +114,8 @@ Shader "Windwick/Coast" {
         half skyLine=smoothstep(.02,.45,reflect(-v,n).y);
         rgb=rgb*(.95+.05*skyLine)+half3(.04,.078,.096)*skyLine*(.26+.74*edge);
     }
+    rgb*=lerp(float3(1,1,1),float3(.66,.74,.91),_LightCycle.x);
+    rgb*=lerp(float3(1,1,1),float3(1.14,.96,.83),_LightCycle.y);
     float fog=1-exp(-max(0.0,dist-9)*.0093);
     return half4(lerp(rgb,_Haze.rgb,saturate(fog)*(1-_Overview)),1);
    }

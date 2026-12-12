@@ -11,7 +11,8 @@ namespace Windwick
         public const double Tau=2*Math.PI;
         public readonly float CX,CZ,Half,Mid;
         public float DockZ => CZ-Mid+Berth;
-        public readonly bool[] Soil;
+        public readonly bool[] Soil, Plot;
+        public readonly int Plots;
         public readonly int Beds;
         public readonly float TowerX,MillX,MillZ;
         public readonly System.Collections.Generic.List<(float x,float z)> Trees=new System.Collections.Generic.List<(float,float)>();
@@ -68,12 +69,15 @@ namespace Windwick
                     Poles.Add((x,z+Mid,(float)(a*180/Math.PI+180)));
             }
             Poles.Add((TowerX>0 ? -1.65f : 1.65f,2*Mid+3.94f,-90));
-            Soil=new bool[w*d];
+            Soil=new bool[w*d]; Plot=new bool[w*d];
             for(int j=0;j<Soil.Length;j++)
             {
                 float x=(j%w+.5f)*Voyage.Pitch-Half,z=(j/w+.5f)*Voyage.Pitch-Mid;
                 float radius=Sample(grass,Math.Atan2(z,x));
-                if(x*x+z*z<radius*radius) { Soil[j]=true; Beds++; }
+                if(x*x+z*z<radius*radius) {
+                    Soil[j]=true; Beds++;
+                    if(Voyage.InPlot(port,x/Half,z/Mid)) { Plot[j]=true; Plots++; }
+                }
             }
         }
         static float Sample(float[] data,double angle)

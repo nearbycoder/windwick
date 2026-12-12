@@ -17,9 +17,9 @@ public static class WindwickBuild
         var appIcon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Icons/bee.png");
         if (appIcon) PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { appIcon }, IconKind.Any);
         PlayerSettings.productName = "Windwick";
-        PlayerSettings.bundleVersion = "0.3.1";
-        PlayerSettings.Android.bundleVersionCode = 4;
-        PlayerSettings.iOS.buildNumber = "4";
+        PlayerSettings.bundleVersion = "0.4.0";
+        PlayerSettings.Android.bundleVersionCode = 5;
+        PlayerSettings.iOS.buildNumber = "5";
         PlayerSettings.WebGL.template = "PROJECT:Windwick";
         PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android,ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
@@ -55,7 +55,9 @@ public static class WindwickBuild
         Prepare();
         var path = Path.GetFullPath(Path.Combine(Application.dataPath,"../../Builds",relativePath));
         Directory.CreateDirectory(Path.GetDirectoryName(path));
-        var report = BuildPipeline.BuildPlayer(new[]{ScenePath}, path, target, BuildOptions.None);
+        var clean = Array.IndexOf(Environment.GetCommandLineArgs(), "-windwickRebuild") >= 0;
+        var report = BuildPipeline.BuildPlayer(new[]{ScenePath}, path, target,
+            clean ? BuildOptions.CleanBuildCache : BuildOptions.None);
         if (report.summary.result != BuildResult.Succeeded)
             throw new Exception($"Build failed for {target}. See the Unity log.");
         if(target==BuildTarget.WebGL)

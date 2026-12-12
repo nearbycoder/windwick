@@ -14,7 +14,7 @@ namespace Windwick
             using(var writer=new BinaryWriter(stream))
             using(var hash=SHA256.Create())
             {
-                writer.Write(0x57494E37); writer.Write(Season); writer.Write(Port);
+                writer.Write(0x57494E38); writer.Write(Season); writer.Write(Port);
                 writer.Write(Ticks); writer.Write(LifetimeSold); writer.Write(Turnovers);
                 writer.Write(Cash); writer.Write(Lit);
                 foreach(int v in level) writer.Write(v);
@@ -23,6 +23,7 @@ namespace Windwick
                 writer.Write(Gust); writer.Write(windCharge); writer.Write(Transit);
                 writer.Write(manifest); writer.Write(flightCapacity);
                 writer.Write(clean); writer.Write((byte)Finish);
+                writer.Write(paid); writer.Write((ushort)pennants); writer.Write((byte)kits); writer.Write((byte)enabled); writer.Write((byte)(GoalModule+1));
                 writer.Write(work); writer.Write(Special); writer.Write(PostUp);
                 writer.Write(PostX); writer.Write(PostZ); writer.Write(RoverX); writer.Write(RoverZ);
                 writer.Write(stroke); writer.Write(vacuum); writer.Write(bee); writer.Write(rover); writer.Write(active);
@@ -64,7 +65,7 @@ namespace Windwick
                     var digest=hash.ComputeHash(bytes,0,bytes.Length-32);
                     for(int i=0;i<32;i++) if(bytes[bytes.Length-32+i]!=digest[i]) return null;
                     int version=r.ReadInt32();
-                    if(version<0x57494E35 || version>0x57494E37) return null;
+                    if(version<0x57494E35 || version>0x57494E38) return null;
                     var g=new Voyage {Season=r.ReadInt32()};
                     int p=r.ReadInt32();
                     if((uint)p>=Stages || (uint)g.Season>10000) return null;
@@ -91,6 +92,14 @@ namespace Windwick
                         g.clean=r.ReadUInt64(); g.Finish=r.ReadByte();
                         if((g.clean>>Stages)!=0) return null;
                     }
+                    if(version>=0x57494E38)
+                    {
+                        g.paid=r.ReadUInt64(); g.pennants=r.ReadUInt16();
+                        if((g.pennants>>Route.Regions)!=0) return null; g.kits=r.ReadByte(); g.enabled=r.ReadByte();
+                        g.GoalModule=r.ReadByte()-1;
+                        if(g.GoalModule>=Tracks) return null;
+                        if((g.paid>>Stages)!=0 || (g.kits>>KitGates.Length)!=0 || (g.enabled & ~g.kits)!=0) return null;
+                    }
                     if((uint)g.manifest>g.Cells || (g.manifest==0)!=(g.flightCapacity==0) ||
                         g.flightCapacity<g.manifest || g.flightCapacity>2500000) return null;
                     g.work=r.ReadSingle(); g.Special=r.ReadBoolean(); g.PostUp=r.ReadBoolean();
@@ -107,9 +116,10 @@ namespace Windwick
                         if(b==Bed.Packed)
                         {
                             if(g.Bag==g.Capacity) return null;
+                            if(g.Coast.Plot[i]) g.OrderPacked++;
                             g.cargo[g.Packed++]=i; g.PackedValue+=g.Value(i);
                         }
-                        if(b==Bed.Delivered) g.Sold++;
+                        if(b==Bed.Delivered) { g.Sold++; if(g.Coast.Plot[i]) g.OrderSold++; }
                         if(g.Variety>0 && g.breed[i]==g.Variety) {
                             if(b==Bed.Delivered) g.SpecialtySold++;
                             if(b==Bed.Packed) g.SpecialtyBag++;
@@ -156,7 +166,7 @@ namespace Windwick
                         for(int j=0;j<cells;j++) {
                             int state=(v.Data[j/4]>>((j%4)*2))&3;
                             if(state!=0 && !coast.Soil[j]) return null;
-                            if(state==3) sold++;
+                            if(state==3) { sold++; if(coast.Plot[j]) v.Order++; }
                         }
                         if(g.Powered(i) && sold<Route.Goal(i)) return null;
                         v.Sold=sold;
@@ -164,14 +174,20 @@ namespace Windwick
                     }
                     for(int i=0;i<Stages;i++)
                     {
+                        if(g.Paid(i) && g.OrderAt(i)<Target(i)) return null;
                         if(g.PressedAt(i)==Coastline.At(i).Beds) g.clean|=1UL<<i;
                         else if(g.Season==0 && g.CleanSweep(i)) return null;
                     }
+                    for(int i=0;i<Route.Regions;i++) {
+                        if(g.DistrictPaid(i)==Route.Legs) g.pennants|=1<<i;
+                        else if(g.Season==0 && g.Pennant(i)) return null;
+                    }
+                    for(int k=0;k<KitGates.Length;k++) if(g.Fitted((Kit)k) && !g.Available((Kit)k)) return null;
                     if(!g.Paint(g.Finish)) return null;
                     foreach(int pin in g.Pins) if(g.field[pin]>=Bed.Packed) g.Contacts++;
                     if(r.BaseStream.Position!=bytes.Length-32 || (g.Lit && !g.Ready) ||
                        g.LifetimeSold<prior+g.Sold || g.Turnovers>g.LifetimeSold ||
-                       g.Cash>g.LifetimeSold*53L || (g.Transit>0 && (g.Packed==0 || g.level[3]<2))) return null;
+                       g.Cash>g.LifetimeSold*62L || (g.Transit>0 && (g.Packed==0 || g.level[3]<2))) return null;
                     return g;
                 }
             }

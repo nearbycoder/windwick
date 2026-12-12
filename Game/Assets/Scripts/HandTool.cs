@@ -13,7 +13,7 @@ namespace Windwick
         static readonly int[] Speeds={480,103,184,134,89,107,119,135,116,167};
         int previewHead=-1,headID=-1;
         Transform rig,grips,gloves,fan,fillStrip,needle,dual,triple;
-        readonly Transform[] tires=new Transform[2];
+        readonly Transform[] tires=new Transform[2], skirts=new Transform[2];
         readonly Section[] sections=new Section[3];
         float wheelTravel,turnTravel,bladePhase,motor,fillLevel;
         Vector3 drivePosition;
@@ -83,6 +83,7 @@ namespace Windwick
             fan=Part(rig,"mowerFan",new Vector3(0,.386f,.965f));
             fillStrip=Part(rig,"mowerFill",new Vector3(-.128f,.438f,.708f));
             for(int i=0;i<2;i++) tires[i]=Part(rig,"mowerWheel",new Vector3(i==0 ? -.311f:.311f,.145f,.814f));
+            for(int i=0;i<2;i++) skirts[i]=Part(rig,"pickupSkirt",Vector3.zero);
             dual=Part(rig,"dualCarrier",Vector3.zero);
             triple=Part(rig,"tripleCarrier",Vector3.zero);
             for(int i=0;i<3;i++) sections[i]=new Section(rig);
@@ -94,6 +95,8 @@ namespace Windwick
         {
             Vector3 deck=new Vector3(game.X,0,game.Z)+forward*Voyage.DeckCenter;
             if(game.NearDock || !game.Coast.Walkable(deck.x,deck.z)) return false;
+            if(game.PostUp && (deck-new Vector3(game.PostX,0,game.PostZ)).sqrMagnitude<1.26f) return false;
+            if(game.AtOrders && (deck-new Vector3(Voyage.BoardX,0,Voyage.BoardZ)).sqrMagnitude<1.16f) return false;
             if(game.NearPress && (deck-new Vector3(Voyage.PressX,0,Voyage.PressZ)).sqrMagnitude<1.45f) return false;
             return !game.NearLight || (deck-new Vector3(0,0,game.LampZ)).sqrMagnitude>=.65f;
         }
@@ -107,7 +110,7 @@ namespace Windwick
                 shownPaint=paint;
             }
             bool chart=page==Page.Chart;
-            bool show=!game.Afloat && page!=Page.Title && page!=Page.Reset && page!=Page.Arrival &&
+            bool show=!game.Afloat && page!=Page.Title && page!=Page.Reset && page!=Page.Replant && page!=Page.Arrival &&
                 !(chart && worldMap) && !game.NearDock;
             Quaternion direction=Quaternion.Euler(0,yaw,0);
             Vector3 forward=direction*Vector3.forward,basePoint=new Vector3(game.X,0,game.Z);
@@ -154,6 +157,11 @@ namespace Windwick
             headID=id;
             for(int i=0;i<2;i++)
             {
+                float side=i==0 ? -1 : 1;
+                var skirt=skirts[i];
+                skirt.gameObject.SetActive(game.On(Voyage.Kit.Skirts));
+                skirt.localScale=new Vector3(side,1,1);
+                skirt.localPosition=new Vector3(side*(game.Radius-.027f),.161f,1.54f);
                 float roll=wheelTravel-turnTravel*tires[i].localPosition.x;
                 tires[i].localRotation=Quaternion.Euler(roll*Mathf.Rad2Deg/.145f,0,0);
             }

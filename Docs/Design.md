@@ -12,26 +12,30 @@ The walk-behind deck cuts a rectangle 1.55 metres ahead of the operator. Looking
 
 ## Life on the water
 
-Each harbor has a persistent planting mask and its own fuel account. Trimming, collecting, and pressing are distinct states. A cutting can pay out once. Departing closes out the bag and stores the field, split stems, work reserve and portable press. The boat uses continuous position, momentum, turn rate and shoreline contact. The chart searches navigable water and simplifies the result into suggested turns. Islands can be visited in any order. A late harbor can pay more, but has denser work and higher equipment requirements. The ending checks the set of restored relays.
+Each harbor has a persistent planting mask and its own fuel account. Trimming, collecting, and pressing are distinct states. The press pays once per cutting. A harbor order adds a separate one-time bonus for delivering nine tenths of the marked plot. The game derives plot progress from delivered beds, including visits stored in older saves. Only the payment status needs a separate record. Departing closes out the bag and stores the field, split stems, work reserve and portable press. The boat uses continuous position, momentum, turn rate and shoreline contact. The chart searches navigable water and simplifies the result into suggested turns. Islands can be visited in any order. A late harbor can pay more, but has denser work and higher equipment requirements. The ending checks the set of restored relays.
 
 Both the player and the trail rover draw on the same work reserve. Cutting tools and Dynamo ranks raise the sustained cut rate toward the local limit. This caps how quickly a very wide head can clear a field. There is no elapsed-time check at the finale.
 
 ## Verification
 
-Run `Tools/test.sh --quick` for focused mowing, delivery, paint, refit and braking checks. Run `Tools/test.sh` for the full suite, which adds all 2,862 directed harbor routes and four accelerated campaigns. All four pilots steer the boat and pay for equipment. The test also takes an early trip to Last Light, returns to a partial harvest, reloads at sea, tries to light a beacon without upgrading, and checks bag accounting, refund value, repeat visits, corrupted saves and a new season.
+Run `Tools/test.sh --quick` for focused mowing, delivery, paint, refit and braking checks. Run `Tools/test.sh` for the full suite, which adds all 2,862 directed harbor routes and six accelerated campaigns. All pilots steer the boat and pay for equipment. The test also takes an early trip to Last Light, returns to a partial harvest, reloads at sea, tries to light a beacon without upgrading, and checks bag accounting, refund value, repeat visits, corrupted saves and a new season.
 
-Version 0.3.1 requires at least **874,402 distinct cuttings** delivered across the archipelago. The clean sweep pilot delivered all **1,016,275**. Times are simulated game time, rounded to the nearest second.
+Run `Tools/test.sh --sail` to drive all 2,862 routes using course assist. Each test starts at a pier in the stock launch. It must stop within docking range at the destination, still afloat, with zero beacon or harvesting credit.
+
+Version 0.4.0 requires at least **874,402 distinct cuttings** delivered across the archipelago. The clean sweep pilot delivered all **1,016,275**. Times are simulated game time, rounded to the nearest second.
 
 | Pilot | Time | Ranks | Bagging add-ons |
 | --- | ---: | ---: | ---: |
-| Suggested upgrades | 3h 15m 54s | 256 | 2 |
-| Walk only, frequent save and reload | 3h 39m 12s | 256 | 2 |
-| Focus on cutter speed and logistics | 3h 22m 54s | 186 | 0 |
-| Clean Sweep on every island | 4h 09m 37s | 271 | 2 |
+| Suggested upgrades | 3h 16m 06s | 256 | 2 |
+| Walk only, frequent save and reload | 3h 39m 21s | 256 | 2 |
+| Focus on cutter speed and logistics | 3h 22m 57s | 186 | 0 |
+| Clean Sweep on every island | 4h 09m 36s | 271 | 2 |
+| Clean Sweep with all orders and four kits | 4h 08m 55s | 274 | 2 |
+| Fast route with 30 order payouts and four kits | 3h 15m 42s | 260 | 2 |
 
 The lower bound for harvesting alone is about 2 h 27 min, assuming each island starts with a full work reserve and the pilot sustains its maximum rate. Human play times will vary. Offline save checks detect damage and some inconsistencies. They cannot prevent someone from modifying their own client.
 
-`Tools/survey.sh` runs a separate, unsaved campaign in the built Mac player, checks the catcher needle at half load, full load and after unloading, renders the ten attachments, captures representative ports, both maps, touch controls and the finale, and exits with a failure code if a crossing or harbor stalls. The captures and log go under Local. Other targets were compiled separately. Device-specific controls and performance still need hardware playtests.
+`Tools/survey.sh` runs a separate, unsaved campaign in the built Mac player, checks the catcher needle at half load, full load and after unloading, renders the ten attachments, captures representative ports, both maps, touch controls and the finale, and exits with a failure code if a crossing or harbor stalls. It also tests map pin placement and earns a signal flag by delivering every cutting in the first district in a fresh voyage. The captures and log go under Local. Other targets were compiled separately. Device-specific controls and performance still need hardware playtests.
 
 ![The local chart and cleared paths](Chart.jpg)
 

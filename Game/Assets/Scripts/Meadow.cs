@@ -202,7 +202,7 @@ namespace Windwick
             byte lay=animate ? status[i].a : (byte)128;
             if(animate && bed==Bed.Loose) lay=(byte)(128+120*Mathf.Cos((g.Heading+36)*Mathf.Deg2Rad));
             status[i]=new Color32((byte)(bed==Bed.Growing ? g.Split(i) ? 38 : 0 : bed==Bed.Loose ? 128 : 255),
-                progress,(byte)(g.Planted(i) ? 129+63*g.Breed(i) : 0),lay);
+                progress,(byte)(g.Planted(i) ? 129+63*g.Breed(i)-(g.Coast.Plot[i] ? 18 : 0) : 0),lay);
             dirty=true;
         }
         public void Flush()

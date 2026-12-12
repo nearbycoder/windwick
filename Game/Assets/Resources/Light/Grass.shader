@@ -13,6 +13,7 @@ Shader "Windwick/Grass" {
    #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
    #include "UnityCG.cginc"
    float _Overview;
+   float4 _Lens,_LightCycle;
    #include "AutoLight.cginc"
    sampler2D _Beds;
    float4 _MeadowSize;
@@ -98,10 +99,23 @@ Shader "Windwick/Grass" {
         guide*=smoothstep(1.91,2.21,longitudinal)*(1-smoothstep(3.4,5.2,longitudinal));
         o.rgb=lerp(o.rgb,half3(.85,1,.82),guide*tip*.65);
     }
+    o.rgb*=lerp(float3(1,1,1),float3(.72,.79,.94),_LightCycle.x);
+    o.rgb*=lerp(float3(1,1,1),float3(1.12,.96,.84),_LightCycle.y);
     o.dist=len*(1-_Overview);
     if(_Overview>.5) {
         if(cut) o.rgb=state<.75 ? half3(1,.91,.53) : half3(.13,.41,.31);
         else o.rgb*=1.20;
+    }
+    // Order membership is encoded 18 steps below each of the three crop
+    // codes in the same texel. A lens changes only the presentation.
+    if(_Lens.x>.5 || _Lens.y>.5 || _Lens.z>.5) {
+        float plot=(gold ? 255.0 : special ? 192.0 : 129.0)-bed.b*255;
+        float match=_Lens.x>.5 ? saturate((plot-8)*.25) :
+            _Lens.y>.5 ? (pile ? 1.0 : 0.0) : (_Lens.z>1.5 ? (gold ? 1.0 : 0.0) : (special && !gold ? 1.0 : 0.0));
+        if(cut && !pile) match=0;
+        float3 color=_Lens.x>.5 ? float3(1,.36,.14) : _Lens.y>.5 ? float3(1,.88,.22) : float3(.23,1,.96);
+        float blend=_Overview>.5 ? .92 : (pile ? .8 : tip*.75);
+        o.rgb=lerp(o.rgb*lerp(_Overview>.5 ? .48 : .86,1.0,match),color,match*blend);
     }
     v.vertex.xyz=p-origin;
     o.pos=UnityObjectToClipPos(v.vertex);

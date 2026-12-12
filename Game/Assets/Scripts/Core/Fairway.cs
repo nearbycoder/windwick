@@ -19,15 +19,55 @@ namespace Windwick
         }
         static int Nearest(float x,float z)
         {
+            // Expand around the closest grid coordinate. Resolve ties in the
+            // same order as a row-major scan of the whole sea.
+            int col=(int)Math.Round((x+128)/Step), row=(int)Math.Round((z+136)/Step);
             float min=float.MaxValue; int n=0;
-            for(int i=0;i<water.Length;i++)
+            for(int r=1;r<=W*2;r*=2)
             {
-                if(!water[i]) continue;
-                float dx=x-GridX(i), dz=z-GridZ(i);
-                float d=dx*dx+dz*dz;
-                if(d<min) { min=d; n=i; }
+                int top=Math.Max(0,row-r), bottom=Math.Min(H-1,row+r);
+                int left=Math.Max(0,col-r), right=Math.Min(W-1,col+r);
+                for(int a=top;a<=bottom;a++)
+                for(int b=left;b<=right;b++)
+                {
+                    int i=a*W+b;
+                    if(!water[i]) continue;
+                    float dx=x-GridX(i), dz=z-GridZ(i);
+                    float d=dx*dx+dz*dz;
+                    if(d<min || d==min && i<n) { min=d; n=i; }
+                }
+                if(min<r*r*Step*Step) break;
             }
             return n;
+        }
+        // Replotting while sailing usually changes just the starting cell.
+        // Continue the previous flood toward that cell. Paths copy their
+        // points, so changing destination cannot alter an existing route.
+        [ThreadStatic] static Search cache;
+        sealed class Search
+        {
+            readonly int[] queue=new int[W*H], previous=new int[W*H];
+            int head, tail, destination=-1;
+            public int[] Find(int src,int dst)
+            {
+                if(destination!=dst) {
+                    Array.Clear(previous,0,previous.Length);
+                    head=0; tail=1; queue[0]=destination=dst;
+                    previous[dst]=dst+1;
+                }
+                while(head<tail && previous[src]==0)
+                {
+                    int cur=queue[head++];
+                    for(int dz=-1;dz<=1;dz++)
+                    for(int dx=-1;dx<=1;dx++)
+                    {
+                        int next=cur+dz*W+dx;
+                        if((uint)next>=water.Length || (uint)(cur%W+dx)>=W || !water[next] || previous[next]!=0) continue;
+                        previous[next]=cur+1; queue[tail++]=next;
+                    }
+                }
+                return previous;
+            }
         }
         static bool Clear(float x,float z,float endX,float endZ)
         {
@@ -60,19 +100,8 @@ namespace Windwick
             if(Math.Abs(startX-c.CX)<.001f && Math.Abs(startZ-c.DockZ)<.001f)
             { X.Add(c.CX); Z.Add(c.DockZ); return; }
             int src=Nearest(startX,startZ),dst=Nearest(c.CX,c.DockZ-10);
-            int[] queue=new int[W*H],previous=new int[W*H];
-            int head=0,tail=0; queue[tail++]=dst; previous[dst]=dst+1;
-            while(head<tail && previous[src]==0)
-            {
-                int cur=queue[head++];
-                for(int dz=-1;dz<=1;dz++)
-                for(int dx=-1;dx<=1;dx++)
-                {
-                    int next=cur+dz*W+dx;
-                    if((uint)next>=water.Length || (uint)(cur%W+dx)>=W || !water[next] || previous[next]!=0) continue;
-                    previous[next]=cur+1; queue[tail++]=next;
-                }
-            }
+            if(cache==null) cache=new Search();
+            int[] previous=cache.Find(src,dst);
             float x=startX,z=startZ;
             if(previous[src]!=0)
             {

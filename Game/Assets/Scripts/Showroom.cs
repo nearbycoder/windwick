@@ -24,7 +24,7 @@ namespace Windwick
         bool testMotor,orbitDrag;
         int exhibit,paintPreview,shownPaint=-1;
         static readonly Color[] Paints={RGB("117b79"),RGB("c43b27"),RGB("355aad"),RGB("6b7835"),
-            RGB("83356d"),RGB("b3662d"),RGB("dedcd4")};
+            RGB("83356d"),RGB("b3662d"),RGB("dedcd4"),RGB("f2a91f")};
         float orbitAngle,orbitTilt,magnification;
         Vector2 orbitPoint;
         void Inspect()
@@ -60,7 +60,7 @@ namespace Windwick
             orbitTilt=Mathf.Clamp(orbitTilt+delta.y*.26f,6,76);
         }
         void Cycle(int delta) => exhibit=(exhibit+delta+DeckNames.Length)%DeckNames.Length;
-        float StandSize => Mathf.Max(1.03f,Mathf.Sqrt(game.Radius*game.Radius+.85f));
+        float StandSize => Mathf.Max(1.03f,Mathf.Sqrt(game.Radius*game.Radius+.85f)+(game.On(Voyage.Kit.Skirts) ? .68f : 0));
         void ShowroomCamera()
         {
             var tr=view.transform;
@@ -72,9 +72,9 @@ namespace Windwick
         }
         void PaintPanel()
         {
-            Box(24,153,314,129,Alpha(Deep,.87f),14);
+            Box(24,153,356,129,Alpha(Deep,.87f),14);
             Text(38,160,159,29,Voyage.Finishes[paintPreview],17,White);
-            Text(181,161,141,27,game.Sweeps==1 ? "1 clean sweep" : $"{game.Sweeps} clean sweeps",14,Accent,true,TextAnchor.MiddleRight);
+            Text(223,161,141,27,game.Sweeps==1 ? "1 clean sweep" : $"{game.Sweeps} clean sweeps",14,Accent,true,TextAnchor.MiddleRight);
             for(int i=0;i<Paints.Length;i++)
             {
                 float x=36+41*i;

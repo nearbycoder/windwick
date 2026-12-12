@@ -11,8 +11,8 @@ namespace Windwick
             get { int n=0; for(ulong b=clean;b!=0;b&=b-1)n++; return n; }
         }
         public int Finish {get; private set;}
-        public static readonly string[] Finishes={"Harbor teal","Vermilion","Indigo","Olive","Aubergine","Copper","Porcelain"};
-        public static readonly int[] SweepGoals={0,1,2,4,8,16,27};
+        public static readonly string[] Finishes={"Harbor teal","Vermilion","Indigo","Olive","Aubergine","Copper","Porcelain","Sunrise gold"};
+        public static readonly int[] SweepGoals={0,1,2,4,8,16,27,54};
         public bool Paint(int finish)
         {
             if((uint)finish>=Finishes.Length || Sweeps<SweepGoals[finish]) return false;
@@ -52,6 +52,20 @@ namespace Windwick
                 return -1;
             }
         }
+        public int NearestUnlit()
+        {
+            float x=Afloat ? BoatX : Coast.CX,z=Afloat ? BoatZ : Coast.DockZ;
+            int nearest=-1;
+            float best=float.MaxValue;
+            for(int p=0;p<Stages;p++) {
+                if(Powered(p) || p==Port && !Afloat && Lights<Stages-1) continue;
+                var c=Coastline.At(p);
+                float dx=x-c.CX,dz=z-c.DockZ;
+                float d=dx*dx+dz*dz;
+                if(d<best) { best=d; nearest=p; }
+            }
+            return nearest;
+        }
         public void CycleDestination()
         {
             for(int step=1;step<=Stages;step++)
@@ -89,7 +103,7 @@ namespace Windwick
         public bool NewSeason()
         {
             if(!Won || Afloat) return false;
-            Season++; signals=0; Destination=1;
+            Season++; paid=signals=0; Destination=1;
             Array.Clear(archive,0,Stages); Land(0);
             return true;
         }
@@ -112,6 +126,7 @@ namespace Windwick
             Course=(Course+rudder*Tick*(116-38*Math.Abs(Speed)/TopSpeed)+360)%360;
             float wanted=brake ? 0 : thrust*(thrust<0 ? 8 : fast ? TopSpeed : TopSpeed*.67f);
             float delta=Tick*(brake ? 48 : thrust==0 || wanted*Speed<0 ? 17 : 10);
+            if(On(Kit.Propeller)) delta*=1.65f;
             Speed+=Math.Max(-delta,Math.Min(delta,wanted-Speed));
             float x=BoatX+Speed*Tick*(float)Math.Sin(Course*Math.PI/180);
             float z=BoatZ+Speed*Tick*(float)Math.Cos(Course*Math.PI/180);
@@ -126,7 +141,7 @@ namespace Windwick
         sealed class Record
         {
             public byte[] Data;
-            public int Sold;
+            public int Sold, Order;
             public float Work,PostX,PostZ;
             public bool PostUp;
         }
@@ -137,7 +152,7 @@ namespace Windwick
             var bytes=new byte[(Cells+3)/4];
             for(int i=0;i<Cells;i++)
                 bytes[i/4]|=(byte)((split[i] ? 2 : (int)field[i])<<((i%4)*2));
-            archive[Port]=new Record{Data=bytes,Sold=Sold,Work=work,PostUp=PostUp,PostX=PostX,PostZ=PostZ};
+            archive[Port]=new Record{Data=bytes,Sold=Sold,Order=OrderSold,Work=work,PostUp=PostUp,PostX=PostX,PostZ=PostZ};
         }
         void RecallIsland()
         {
@@ -153,6 +168,7 @@ namespace Windwick
                 if(b==Bed.Delivered)
                 {
                     Sold++;
+                    if(Coast.Plot[i]) OrderSold++;
                     if(Variety>0 && breed[i]==Variety) SpecialtySold++;
                 }
             }

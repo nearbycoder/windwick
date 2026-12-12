@@ -22,6 +22,10 @@ namespace Windwick
         static readonly float[] Radii={.56f,.71f,1.04f,1.30f,1.60f};
         static readonly float[] Periods={.08f,.06f,.05f,.04f,.035f};
         public int Level(Module m) => level[(int)m];
+        public int GoalModule { get; private set; }=-1;
+        public void TrackModule(Module m) {
+            if((uint)m<Tracks) GoalModule=GoalModule==(int)m ? -1 : (int)m;
+        }
         public int Ranks => level[0]+level[1]+level[2]+level[3]+level[4]+level[5];
         public string Item(Module m,int offset=0)
         {
@@ -35,15 +39,7 @@ namespace Windwick
         }
         // Quote the entire gap to this island's requirements, including every
         // intermediate rank. Spending is still an explicit workshop action.
-        public int RefitCost
-        {
-            get {
-                int total=0;
-                for(int i=0;i<Tracks;i++)
-                    for(int n=level[i];n<Required((Module)i);n++) total+=PriceAt(i,n);
-                return total;
-            }
-        }
+        public int RefitCost => CostAt(Port);
         public bool Refit()
         {
             if(Equipped || Cash<RefitCost) return false;
@@ -54,6 +50,7 @@ namespace Windwick
         {
             if((uint)m>=Tracks || Cash<Price(m)) return false;
             Cash-=Price(m); level[(int)m]++;
+            if(GoalModule==(int)m) GoalModule=-1;
             UpdateMotor();
             return true;
         }

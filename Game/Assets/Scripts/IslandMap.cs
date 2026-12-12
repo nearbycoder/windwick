@@ -9,10 +9,13 @@ namespace Windwick
         // The overview temporarily borrows the main camera; no second render pass.
         float mapAngle,mapZoom,mapTilt,mapTargetZoom,mapTargetAngle;
         Vector3 mapCenter,dragStart;
-        bool dragging;
+        bool dragging,placed;
+        Vector3 marker,clickStart;
+        int lens;
         void OpenMap()
         {
             if(worldMap) return;
+            lens=search==Search.Order ? 1 : search==Search.Loose ? 2 : 0;
             mapAngle=mapTargetAngle=-16;
             mapTargetZoom=mapZoom=1;
             mapTilt=61;
@@ -45,7 +48,8 @@ namespace Windwick
             }
             var mouse=Input.mousePosition;
             if(Input.GetMouseButtonDown(0) && mouse.x<Screen.width-305*scale && mouse.y>92*scale)
-            { dragging=true; dragStart=mouse; }
+            { dragging=true; clickStart=dragStart=mouse; }
+            if(dragging && Input.GetMouseButtonUp(0) && (mouse-clickStart).magnitude<7*scale) DropPin(mouse);
             if(!Input.GetMouseButton(0)) dragging=false;
             if(Input.GetMouseButton(1))
             {
@@ -58,6 +62,15 @@ namespace Windwick
             mapCenter+=Quaternion.Euler(0,mapAngle,0)*new Vector3(d.x,0,d.y/Mathf.Sin(mapTilt*Mathf.Deg2Rad));
             mapCenter.x=Mathf.Clamp(mapCenter.x,-game.Half-2,game.Half+2);
             mapCenter.z=Mathf.Clamp(mapCenter.z,-3,game.Length+3);
+        }
+        void DropPin(Vector3 mouse)
+        {
+            var ray=view.ScreenPointToRay(mouse);
+            if(!new Plane(Vector3.up,0).Raycast(ray,out float distance)) return;
+            Vector3 spot=ray.GetPoint(distance);
+            if(!game.Coast.Walkable(spot.x,spot.z)) return;
+            if(placed && (marker-spot).sqrMagnitude<1.8f) { placed=false; return; }
+            marker=spot; placed=true; focusBed=-1; search=Search.Beacon;
         }
         void Locate()
         {
@@ -111,6 +124,7 @@ namespace Windwick
                 Box(pos.x-6,pos.y-6,12,12,Ink,7);
                 Box(pos.x-3,pos.y-3,6,6,Accent,4);
             }
+            if(placed) MapFlag(marker.x,.18f,marker.z,"Pin",Coral);
             if(focusBed>=0) MapFlag(game.BedX(focusBed),1.1f,game.BedZ(focusBed),"Target",Accent);
             MapFlag(0,1.6f,Coastline.Pier-2,"Boat",White);
             MapFlag(0,2.25f,game.LampZ,"Relay",Accent);
@@ -134,8 +148,8 @@ namespace Windwick
             EdgeFade(-10,-8,355,196);
             FloatText(32,20,292,39,"Island map",26,White);
             FloatText(33,58,300,25,Route.Districts[game.Region]+"   /   "+(game.Leg+1)+" of 6",16,Accent);
-            float sy=(H-496)*.5f;
-            Sheet(side,sy,264,496);
+            float sy=(H-630)*.5f;
+            Sheet(side,sy,264,630);
             Text(side+21,sy+18,194,36,game.Title,game.Title.Length>13 ? 19:22,White);
             if(Close(side+215,sy+17)) { Show(Page.Field); return; }
             Text(side+22,sy+58,221,24,Route.JobNames[game.Leg],16,Accent);
@@ -159,6 +173,17 @@ namespace Windwick
 
             if(Button(side+21,sy+437,222,38,focusBed>=0 ? "Stop tracking" : game.Cut-game.Loose>=game.Count ? "All collected" : "Track next patch",
                 false,focusBed>=0 || game.Cut-game.Loose<game.Count,16)) { TrackPatch(); Show(Page.Field); }
+            Box(side+21,sy+487,222,1,Hair);
+            Text(side+22,sy+494,220,26,lens==1 ? $"Marked plot   ·   {game.OrderLeft:N0} needed" :
+                lens==2 ? $"Loose clippings   ·   {game.Loose:N0}" : lens==3 ? "Regional quota crop" : "Highlight on map",15,Soft);
+            if(Button(side+20,sy+526,70,36,"Plot",lens==1,true,15)) lens=lens==1 ? 0 : 1;
+            if(Button(side+96,sy+526,70,36,"Loose",lens==2,true,15)) lens=lens==2 ? 0 : 2;
+            if(Button(side+172,sy+526,70,36,"Crop",lens==3,game.Variety>0,15)) lens=lens==3 ? 0 : 3;
+            if(lens==1 && game.OrderLeft>0) {
+                if(Button(side+20,sy+575,222,36,"Track order",false,true,16)) { Follow(Search.Order); Show(Page.Field); }
+            } else if(lens==2) {
+                if(Button(side+20,sy+575,222,36,"Find loose clippings",false,game.Loose>0,16)) { Follow(Search.Loose); Show(Page.Field); }
+            } else if(Button(side+20,sy+575,222,36,"Harbor orders",false,true,16)) Orders(game.Port);
             float bx=center-157;
             Box(bx,H-77,314,53,Alpha(Night,.86f),27);
             if(MapKey(bx+7,42,"−")) Zoom(1/1.4f);
@@ -168,7 +193,9 @@ namespace Windwick
             if(MapKey(bx+155,42,"›")) mapTargetAngle+=45;
             Box(bx+205,H-62,1,24,Hair);
             if(MapKey(bx+212,94,"Reset")) OpenMap();
-            if(!useTouch) FloatText(29,H-66,288,32,"Drag to pan    ·    Q / E   Rotate",15,White);
+            if(placed) {
+                if(Button(28,H-72,178,42,"Clear pin",false,true,16)) placed=false;
+            } else FloatText(29,H-66,304,32,useTouch ? "Tap to pin    ·    Pinch to zoom" : "Click to pin    ·    Drag to pan",15,White);
         }
         bool MapKey(float x,float width,string s)
         {

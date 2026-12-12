@@ -6,6 +6,35 @@ namespace Windwick
     public sealed partial class WindwickGame
     {
         bool worldMap,braking;
+        Navigator assist;
+        int assistWatch;
+        Vector2 assistOrigin;
+        void ToggleAssist()
+        {
+            if(!game.Afloat) return;
+            if(assist!=null) { assist=null; Notify("Manual helm"); return; }
+            if(game.Dock==game.Destination) { Notify("Already at the destination pier"); return; }
+            assist=new Navigator(game,game.Destination);
+            assistWatch=0; guide=null;
+            Notify("Course assist    ·    Steer or brake to take over");
+        }
+        void DriveBoat(Vector2 axes)
+        {
+            if(braking || axes.sqrMagnitude>.035f) assist=null;
+            if(assist==null) {
+                game.Helm(axes.x,axes.y,Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) || useTouch && axes.y>.85f,braking);
+                return;
+            }
+            if(assistWatch--<=0) {
+                assistOrigin=new Vector2(game.BoatX,game.BoatZ);
+                assistWatch=225;
+            }
+            if(assist.Steer(game)) {
+                assist=null; Notify(useTouch ? "Pier reached    ·    Tap Dock" : "Pier reached    ·    E to dock");
+            } else if(assistWatch<=0 && (new Vector2(game.BoatX,game.BoatZ)-assistOrigin).sqrMagnitude<.25f) {
+                assist=null; Notify("Tight channel    ·    Take the helm");
+            }
+        }
         Fairway guide;
         Vector3 plottedFrom;
         int guideStep;
@@ -42,6 +71,7 @@ namespace Windwick
         }
         void DockAction()
         {
+            assist=null;
             if(game.Afloat)
             {
                 if(!game.Disembark()) { Notify("Move within 8 m of a pier"); return; }
@@ -88,6 +118,15 @@ namespace Windwick
                 Box(W*.5f-149,H-123,298,45,Panel,25);
                 Mid(W*.5f-149,H-123,298,45,(useTouch ? "Dock   " : "E    Dock at ")+Route.Ports[dock],18,Gold);
             }
+            if(assist!=null || game.Dock!=p) {
+                string title=assist!=null ? "Manual helm" : "Course assist";
+                if(useTouch) {
+                    if(Button(W-199,101,166,44,title,assist!=null,true,17)) ToggleAssist();
+                } else {
+                    Box(W-211,28,181,35,Backing,17);
+                    Mid(W-211,28,181,35,"P    "+title,16,assist!=null ? Gold : White);
+                }
+            }
             if(!useTouch)
             {
                 GUI.DrawTexture(new Rect(W*.5f-446,H-86,892,100),edge);
@@ -98,6 +137,7 @@ namespace Windwick
                 var stick=fingerMove<0 ? new Vector2(157,H-184) : origin;
                 Box(stick.x-71,stick.y-71,142,142,Alpha(Deep,.42f),71);
                 Box(stick.x-32+pad.x*57,stick.y-32-pad.y*57,64,64,Alpha(Milk,.77f),32);
+                if(Button(W-411,36,94,45,"Orders",false,true,16)) Orders(game.Port);
                 if(Button(W-306,36,85,45,"Pause",false,true,16)) Show(Page.Pause);
                 if(Button(W-211,36,85,45,"Shop",false,true,16)) Show(Page.Workshop);
                 if(Button(W-116,36,85,45,"Map",false,true,16)) Show(Page.Chart);
@@ -116,7 +156,7 @@ namespace Windwick
         }
         void OceanChart()
         {
-            float side=W-291,sy=H*.5f-202;
+            float side=W-291,sy=H*.5f-278;
             EdgeFade(-10,-8,435,146);
             FloatText(31,19,370,39,"Windwick archipelago",25,White);
             FloatText(32,57,375,27,$"{game.Lights} of 54 relays lit    ·    Select a destination",16,Accent);
@@ -140,7 +180,7 @@ namespace Windwick
             Box(marker.x-5,marker.y-5,10,10,Red,7);
             int p=game.Destination;
             float metres=CourseLength();
-            Sheet(side,sy,266,405);
+            Sheet(side,sy,266,556);
             Text(side+20,sy+17,190,33,"Destination",20,White);
             if(Close(side+215,sy+17)) { Show(Page.Field); return; }
             Text(side+20,sy+69,226,37,Route.Ports[p],Route.Ports[p].Length>=14 ? 21:25,Gold);
@@ -150,14 +190,20 @@ namespace Windwick
             int sold=game.PressedAt(p),goal=Route.Goal(p);
             Text(side+20,sy+192,225,25,$"Lamp fuel    {sold:N0} / {goal:N0}",15,White);
             Progress(side+20,sy+222,226,4,(float)sold/goal,Gold);
-            Text(side+20,sy+232,225,43,game.Afloat ? "Follow the course to the south pier." :
-                "Board at your south pier to set sail.",15,Soft,false,TextAnchor.UpperLeft,true);
-            if(Button(side+20,sy+287,226,40,game.Afloat ? "Back to boat" : "Island map",true,true,17))
+            int missing=game.MissingRanks(p);
+            Text(side+20,sy+239,225,24,missing>0 ? $"Refit   ·   {missing} ranks" : "Equipment ready",15,missing>0 ? Gold : Accent);
+            Text(side+20,sy+264,225,25,missing>0 ? $"{game.CostAt(p):N0} tokens needed" : $"Regional lights   {game.RegionLights(p/6)} / 6",15,Soft);
+            int remaining=Coastline.At(p).Beds-sold;
+            Text(side+20,sy+292,225,25,remaining==0 ? "All pressed" : $"{remaining:N0} unpressed",15,Soft);
+            Box(side+20,sy+327,226,1,Hair);
+            if(Button(side+20,sy+344,226,38,game.CanClaim(p) ? "Claim order bonus" : "Harbor orders",false,true,16)) { Orders(p); return; }
+            if(Button(side+20,sy+392,226,38,"Nearest unlit pier",false,!game.Won,16)) game.MarkPort(game.NearestUnlit());
+            if(Button(side+20,sy+491,226,42,game.Afloat ? "Back to boat" : "Island map",true,true,17))
             {
                 if(game.Afloat) Show(Page.Field);
                 else { worldMap=false; OpenMap(); }
             }
-            if(Button(side+20,sy+339,226,40,"Next unlit island",false,!game.Won,16)) game.CycleDestination();
+            if(Button(side+20,sy+440,226,38,"Next unlit island",false,!game.Won,16)) game.CycleDestination();
             Box(33,H-48,12,12,Red,6);
             FloatText(53,H-58,274,32,"Boat",16,White);
         }

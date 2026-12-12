@@ -11,8 +11,10 @@ namespace Windwick
         static readonly string[] Trees={"pine","palm","cherry","cypress","mangrove","snowpine","cactus","ash","goldoak"};
         static readonly string[] Buildings={"mill","glasshouse","pagoda","observatory","derrick","bellhouse","pyramid","furnace","palace"};
         public static string Tree(int p) => Trees[p/6];
-        readonly Transform ocean,launch,wake,packet,foam;
-        readonly Transform[] gates=new Transform[4];
+        readonly Transform ocean,launch,wake,packet,foam,outboard,drive3,drive4;
+        float steer,prevCourse,spin;
+        readonly Transform[] gates=new Transform[4], pennants=new Transform[Route.Regions];
+        readonly Transform spar;
         float homeTime;
         readonly Transform[] islands=new Transform[Route.Stops],details=new Transform[Route.Stops],lanterns=new Transform[Route.Stops];
         static readonly Mesh[] shores=new Mesh[Route.Stops];
@@ -63,6 +65,11 @@ namespace Windwick
             ocean=new GameObject("The Windwick archipelago").transform;
             Place(ocean,"water",new Vector3(600,Tide,400),2600,0,Sea,false);
             launch=Place(ocean,"launch",Vector3.zero);
+            spar=Place(launch,"yardarm",Vector3.zero);
+            for(int j=0;j<pennants.Length;j++) pennants[j]=Place(spar,"signal"+j,new Vector3(.218f*(j-4),2.89f,-.868f),1,0,null,false);
+            outboard=Place(launch,"outboard",new Vector3(0,0,-2.749f));
+            drive3=Place(outboard,"prop3",new Vector3(0,-.293f,-.359f));
+            drive4=Place(outboard,"prop4",drive3.localPosition);
             wake=Place(ocean,"wake",Vector3.zero,1,0,null,false);
             for(int i=0;i<gates.Length;i++) {
                 gates[i]=Place(ocean,i%2==0 ? "portBuoy" : "starboardBuoy",Vector3.zero,1,0,null,false);
@@ -108,7 +115,7 @@ namespace Windwick
         }
         public void Anchor(Voyage g)
         {
-            game=g; Preview(-1);
+            game=g; Preview(-1); prevCourse=g.Course; steer=0;
             ocean.position=new Vector3(-g.Coast.CX,0,g.Coast.Mid-g.Coast.CZ);
         }
         public Vector3 At(float x,float z) => ocean.position+new Vector3(x,Tide,z);
@@ -147,6 +154,24 @@ namespace Windwick
             launch.position=Boat+Vector3.up*(.042f*Mathf.Sin(2.1f*t));
             float yaw=game.Afloat ? game.Course : 180;
             launch.rotation=Quaternion.Euler(-speed*5+1.2f*Mathf.Sin(1.3f*t),yaw,2.6f*Mathf.Cos(1.4f*t));
+            float dt=Mathf.Min(.08f,Time.unscaledDeltaTime);
+            bool flags=false;
+            for(int j=0;j<pennants.Length;j++) {
+                bool earned=game.Pennant(j);
+                if(pennants[j].gameObject.activeSelf!=earned) pennants[j].gameObject.SetActive(earned);
+                if(!earned) continue;
+                flags=true;
+                pennants[j].localRotation=Quaternion.Euler(9*Mathf.Sin(t*6+j*.93f)+32*speed,0,4*Mathf.Sin(t*3+j*.7f));
+            }
+            if(spar.gameObject.activeSelf!=flags) spar.gameObject.SetActive(flags);
+            float rudder=game.Afloat && dt>.0001f ? Mathf.Clamp(Mathf.DeltaAngle(prevCourse,yaw)/dt*.32f,-31,31) : 0;
+            prevCourse=yaw;
+            steer=Mathf.Lerp(steer,rudder,1-Mathf.Exp(-11*dt));
+            outboard.localRotation=Quaternion.Euler(0,steer,0);
+            bool upgraded=game.On(Voyage.Kit.Propeller);
+            drive4.gameObject.SetActive(upgraded); drive3.gameObject.SetActive(!upgraded);
+            spin=Mathf.Repeat(spin+game.Speed*131*dt,360);
+            (upgraded ? drive4 : drive3).localRotation=Quaternion.Euler(0,0,spin);
             wake.gameObject.SetActive(speed>.06f && !chart);
             wake.position=Boat; wake.rotation=Quaternion.Euler(0,yaw,0);
             wake.localScale=new Vector3(1,1,.4f+speed*.88f+Mathf.Sin(7*t)*.06f);

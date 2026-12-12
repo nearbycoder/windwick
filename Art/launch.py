@@ -241,14 +241,11 @@ def deckhouse():
 
 
 def outboard():
-    with at((0,-2.749,0)):
+    with at((0,0,0)):
         box((0,.161,.379),(.606,.349,.366),deep,.073)
         box((0,.043,.131),(.423,.393,.803),iron,.063)
         box((0,.053,-.152),(.62,.446,.081),steel,.032)
         panel((0,-.217,-.293),.144,.331,deep,12)
-        for j in range(3):
-            with at((0,-.359,-.293),(0,j*tau/3,0)):
-                box((0,0,.154),(.126,.042,.239),brass,.021)
         # Tapered mushroom cowling, vintage contrast panel and air slots.
         loft([rect(.304,.239,.413,.088),rect(.366,.296,.519,.113),
               rect(.383,.309,.657,.134),rect(.395,.327,.711,.132),
@@ -272,7 +269,6 @@ def outboard():
 def launch():
     hull()
     deckhouse()
-    outboard()
     # A varnished bench and coiled dock line on the aft deck.
     box((0,-1.877,.507),(1.649,.503,.266),mahogany,.047)
     for i in range(3):
@@ -380,7 +376,7 @@ def wake():
 
 
 if __name__=='__main__':
-    for build in (launch,pier,wake):
+    for build in (launch,pier,wake,outboard):
         pack.begin()
         make_mesh(build.__name__,build)
         pack.capture(build.__name__)

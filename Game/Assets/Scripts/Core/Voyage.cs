@@ -44,10 +44,21 @@ namespace Windwick
         public float PostX {get; private set;}
         public float PostZ {get; private set;}
         public bool PostUp {get; private set;}
-        public void PlacePost()
+        public const float BoardX=3.66f,BoardZ=-3.48f;
+        public bool AtOrders => Distance(BoardX,BoardZ)<2.32f;
+        public bool PlacePost()
         {
-            if(level[5]<2 || Afloat) return;
-            PostX=X; PostZ=Z; PostUp=true;
+            if(level[5]<2 || Afloat || NearDock) return false;
+            // Search the operator's left shoulder first. Keep the intake within
+            // unloading range and leave the pier and service lane unobstructed.
+            for(int i=0;i<8;i++) {
+                double a=(Heading-90+(i%2==0 ? 1 : -1)*((i+1)/2)*45)*Math.PI/180;
+                float x=X+1.41f*(float)Math.Sin(a),z=Z+1.41f*(float)Math.Cos(a);
+                if(z<-.5f || z>Length+.5f || !Coast.Walkable(x,z) || Coast.Edge(x,z-Coast.Mid)>-1.3f) continue;
+                PostX=x; PostZ=z; PostUp=true;
+                return true;
+            }
+            return false;
         }
         public float X {get; private set;}
         public float Z {get; private set;}
@@ -95,6 +106,9 @@ namespace Windwick
         int[] cargo;
         float stroke, vacuum, bee, windCharge;
         public float Charge => windCharge;
+        public float WorkFraction => work/Reservoir;
+        public float WalkingSpeed => 4.25f*TravelScale;
+        float TravelScale => (Gust>0 ? 1.27f : 1)*(1+.39f*Rise(level[5],24));
         public Bed State(int i) => field[i];
         public int Breed(int i) => breed[i];
         public float BedX(int i) => (i%Width + .5f) * Pitch - Half;
@@ -111,7 +125,7 @@ namespace Windwick
             UpdateMotor();
             work=Reservoir; rover=active=0;
             RoverX=2; RoverZ=-1; PostUp=false; Special=false;
-            Quota=SpecialtySold=SpecialtyBag=0;
+            Quota=SpecialtySold=SpecialtyBag=OrderSold=OrderPacked=0;
             Packed = PackedValue = bagTokens = Sold = Loose = Contacts = 0;
             X = 0; Z = -1.24f; Heading = 0;
             stroke = vacuum = bee = Transit = Gust = windCharge = 0;
@@ -148,7 +162,7 @@ namespace Windwick
         }
         // Only called on a request or after the selected patch is gathered.
         // The scan always returns a real, currently harvestable bed.
-        public int FindPatch(bool objective)
+        public int FindPatch(bool objective, bool order=false, bool looseOnly=false)
         {
             int best=-1;
             float score=float.MaxValue;
@@ -156,6 +170,7 @@ namespace Windwick
             bool special=objective && !pins && NeedsType;
             void Consider(int i)
             {
+                if(order && !Coast.Plot[i] || looseOnly && field[i]!=Bed.Loose) return;
                 if(!Planted(i) || field[i]>=Bed.Packed || special && breed[i]!=Variety) return;
                 float x=BedX(i)-X,z=BedZ(i)-Z,d=x*x+z*z;
                 if(d>=score) return;
@@ -185,10 +200,16 @@ namespace Windwick
             int n=level[4];
             if(n==0) return;
             float dx=X-RoverX,dz=Z-RoverZ;
+            if(WingOffset>0) {
+                float a=Heading*(float)Math.PI/180;
+                float sideX=WingOffset*(float)Math.Cos(a),sideZ=-WingOffset*(float)Math.Sin(a);
+                if(Coast.Walkable(X+sideX,Z+sideZ)) { dx+=sideX; dz+=sideZ; }
+            }
             float dist=(float)Math.Sqrt(dx*dx+dz*dz);
-            if(dist>2.1f)
+            float trail=WingOffset>0 ? 1.1f : 2.1f;
+            if(dist>trail)
             {
-                float factor=Math.Min(1,(dist-2.1f)*.19f)/dist;
+                float factor=Math.Min(1,(dist-trail)*.19f)/dist;
                 RoverX+=dx*factor; RoverZ+=dz*factor;
             }
             rover-=Tick;
@@ -209,7 +230,7 @@ namespace Windwick
             work=Math.Min(Reservoir,work+Tick*FieldRate);
             active=c.Trim ? 1.2f : Math.Max(0,active-Tick);
             Heading = float.IsNaN(c.Heading) || float.IsInfinity(c.Heading) ? 0 : c.Heading%360;
-            float speed=(c.Run ? 6.45f : 4.25f)*(Gust>0 ? 1.27f : 1)*(1+.39f*Rise(level[5],24));
+            float speed=(c.Run ? 6.45f : 4.25f)*TravelScale;
             // Leave time for a second stroke when the cutting reserve runs low.
             // At the top of the reserve (and off the crop) the governor is idle.
             if(c.Pace && c.Trim) speed*=Math.Min(1,.08f+work/(Reservoir*.67f));
@@ -220,6 +241,11 @@ namespace Windwick
                 if(Coast.Walkable(nx,nz)) { X=nx; Z=nz; }
                 else if(Coast.Walkable(nx,Z)) X=nx;
                 else if(Coast.Walkable(X,nz)) Z=nz;
+                else if(Coast.Edge(X,Z-Coast.Mid)>-1.1f) SlideAlongCoast(nx-X,nz-Z);
+                if(Z<0 && X>1.7f) {
+                    Repel(BoardX,BoardZ,.95f);
+                    if(Paid(Port)) Repel(BoardX+.91f,BoardZ+1.15f,.76f);
+                }
                 Repel(PressX,PressZ,1.39f); Repel(0,LampZ,.78f);
                 if(Z< -2 && X< -4.5f) {
                     Repel(-6.74f,-3.39f,.83f);
@@ -242,7 +268,7 @@ namespace Windwick
                 if(HarvestReady) { Notice?.Invoke("Upgrade the required equipment"); return; }
                 Notice?.Invoke(Contacts<Pins.Length ? "Recover the missing brass contacts" : SpecialtySold<Quota ? "Deliver the special crop" : $"Press {Goal-Sold:N0} more cuttings");
             }
-            if(helper>=2 && Transit==0 && Bag>0 && (Bag>=Capacity || c.Send))
+            if(helper>=2 && Transit==0 && Bag>0 && (Bag>=Capacity || c.Send || SendFinal))
             {
                 manifest=Bag; bagTokens=0;
                 flightCapacity=Capacity;
@@ -267,7 +293,7 @@ namespace Windwick
             }
             if((c.Pull || AutoBag && c.Trim) && vacuum<=0 && Loose>0)
             {
-                Sweep(X+dx*1.36f,Z+dz*1.36f,Math.Max(PullRadius,Radius+.24f),true,6+Level(Module.Fan)*6,Handler.Mower,dx,dz);
+                Sweep(X+dx*1.36f,Z+dz*1.36f,WorkingReach,true,6+Level(Module.Fan)*6,Handler.Mower,dx,dz);
                 vacuum=.065f;
             }
             if(helper>0 && Transit==0 && bee<=0 && Loose>0)
@@ -276,6 +302,23 @@ namespace Windwick
                 bee=.12f;
             }
             FollowTrail();
+        }
+        void SlideAlongCoast(float dx,float dz)
+        {
+            // Project the attempted step onto the shore tangent. Re-test it
+            // against the walk mask so a tree or a pier still blocks movement.
+            var c=Coast;
+            float z=Z-c.Mid;
+            float a=c.Edge(X+.09f,z)-c.Edge(X-.09f,z);
+            float b=c.Edge(X,z+.09f)-c.Edge(X,z-.09f);
+            float len=(float)Math.Sqrt(a*a+b*b);
+            if(len<.001f) return;
+            a/=len; b/=len;
+            float tangent=dx*b-dz*a;
+            if(Math.Abs(tangent)<.01f) return;
+            float inset=Math.Abs(tangent)*.14f;
+            float x2=X+tangent*b-inset*a, z2=Z-tangent*a-inset*b;
+            if(c.Walkable(x2,z2)) { X=x2; Z=z2; }
         }
         void Repel(float x,float z,float radius)
         {
@@ -346,6 +389,7 @@ namespace Windwick
             cargo[Packed++]=i; PackedValue+=Value(i); bagTokens+=Value(i);
             Loose--; field[i]=Bed.Packed;
             if(Variety>0 && breed[i]==Variety) SpecialtyBag++;
+            if(Coast.Plot[i]) OrderPacked++;
             if(Array.IndexOf(Pins,i)<0) return;
             Contacts++;
             Notice?.Invoke($"Brass contact recovered   {Contacts} / {Pins.Length}");
@@ -355,7 +399,7 @@ namespace Windwick
             // Packed cargo is a queue. Bumble owns the prefix until landing.
             int quantity=flight ? manifest : Bag;
             if(quantity==0) return;
-            bool wasReady=Ready;
+            bool wasReady=Ready, open=OrderSold<Target(Port);
             int payout=flight ? FlightWorth : BagWorth;
             int start=flight ? 0 : manifest;
             int value=0;
@@ -363,6 +407,7 @@ namespace Windwick
             {
                 int id=cargo[start+i];
                 value+=Value(id); field[id]=Bed.Delivered;
+                if(Coast.Plot[id]) { OrderPacked--; OrderSold++; }
                 if(Variety>0 && breed[id]==Variety) { SpecialtySold++; SpecialtyBag--; }
             }
             if(flight) Array.Copy(cargo,quantity,cargo,0,Packed-quantity);
@@ -373,6 +418,7 @@ namespace Windwick
             Delivered?.Invoke(flight);
             Notice?.Invoke((flight ? "Bumble delivered" : "Pressed")+$"   {quantity}    +{payout} tokens"+(full?"   (+20%)":""));
             if(flight) { Transit=0; manifest=flightCapacity=0; }
+            if(open && CanClaim(Port)) Notice?.Invoke($"Order filled    ·    Claim {Fee(Port):N0} tokens in Orders");
             if(!wasReady && Ready) Notice?.Invoke("Power restored!   Light the relay");
             if(Sold==Count && !CleanSweep(Port)) {
                 clean|=1UL<<Port;

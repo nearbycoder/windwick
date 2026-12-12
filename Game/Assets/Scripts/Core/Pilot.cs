@@ -6,7 +6,8 @@ namespace Windwick
     // actions. Purchases use Buy(), just like clicking a workshop button.
     public sealed class Pilot
     {
-        int target=-1, refresh;
+        int target=-1, refresh, watch, retreat, previousPort=-1;
+        float lastX,lastZ;
         public int Purchases;
         public bool FinishField;
         public void Equip(Voyage g)
@@ -66,6 +67,14 @@ namespace Windwick
             float dist=g.Distance(tx,tz);
             if(g.NearPress && g.Z<Voyage.PressZ+.1f && tz>=0) x=3;
             if(g.NearLight && !ready && g.Z>g.LampZ && tz<g.Length) x=4;
+            if(previousPort!=g.Port) { previousPort=g.Port; retreat=watch=0; }
+            if(watch--<=0) {
+                if(mow && dist>3 && g.Distance(lastX,lastZ)<.55f) retreat=49;
+                lastX=g.X; lastZ=g.Z; watch=74;
+            }
+            if(retreat>0 && mow) {
+                retreat--; x=-g.X; z=g.Length*.5f-g.Z; dist=999; target=-1;
+            }
             float heading=(float)(Math.Atan2(x,z)*180/Math.PI);
             // A target underneath the handle requires backing up to align the deck.
             if(mow && dist<1.4f)
@@ -97,9 +106,20 @@ namespace Windwick
         public bool Drive(Voyage g)
         {
             if(g.Dock==g.Destination) return g.Disembark();
+            Steer(g);
+            return false;
+        }
+        // Course assist never docks, teleports, or advances harvesting.
+        public bool Steer(Voyage g)
+        {
+            if(!g.Afloat || path.Port!=g.Destination) return true;
+            if(g.Dock==path.Port) {
+                g.Helm(0,0,false,true);
+                return g.Speed==0;
+            }
             float dx=path.X[leg]-g.BoatX,dz=path.Z[leg]-g.BoatZ;
             double d=Math.Sqrt(dx*dx+dz*dz);
-            if(d<2 && leg+1<path.Count) {leg++; return false;}
+            if(d<2 && leg+1<path.Count) {leg++; g.Helm(0,0,true,true); return false;}
             double error=(Math.Atan2(dx,dz)*180/Math.PI-g.Course+540)%360-180;
             float speed=Math.Abs(error)>18 ? 0 : Math.Min(1,(float)Math.Sqrt(d*22)/g.TopSpeed);
             g.Helm((float)Math.Max(-1,Math.Min(1,error/3)),speed,true);
