@@ -26,6 +26,12 @@
     footer strong {margin-right:auto;display:flex;align-items:center;gap:9px}
     footer img {width:36px}
     #rotate {display:none}
+    @media(max-width:720px) {
+      main {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+      footer {gap:2px 16px;flex-wrap:wrap;justify-content:center;padding:4px 8px}
+      footer strong {display:none}
+      footer a,footer button {line-height:32px;white-space:nowrap}
+    }
     @media(max-height:560px) { main {grid-template-rows:1fr} footer{display:none} }
     @media(orientation:portrait) and (pointer:coarse) {
       #rotate {display:grid;place-content:center;position:absolute;inset:0;background:#103541;padding:24px;text-align:center}
@@ -44,6 +50,7 @@
     <a href="https://github.com/nearbycoder/windwick#how-to-play" target="_blank" rel="noopener">Controls</a>
     <a href="https://github.com/nearbycoder/windwick/releases/latest" target="_blank" rel="noopener">Downloads</a>
     <a href="https://github.com/nearbycoder/windwick" target="_blank" rel="noopener">Source</a>
+    <a href="https://buymeacoffee.com/nearbycoder" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>
     <button type="button" id="full">Full screen ↗</button>
   </footer>
 </main>
